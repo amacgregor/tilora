@@ -149,3 +149,32 @@ test('native focus updates selection once without sending another native focus r
   f.manager.focusTile(w.focusedTileId);
   assert.deepEqual(f.focusRequests, ['view-1', 'view-1']);
 });
+
+test('address edits survive same-page navigation and reconcile on Escape or blur', () => {
+  fixture();
+  document.addEventListener = () => {};
+  const { TiloraApp } = require('../src/renderer/index.ts');
+  const input = Object.assign(new EventTarget(), { value: '', select() {} });
+  const button = new EventTarget();
+  document.getElementById = () => button;
+  let committed = 'https://example.test/watch/one';
+  const app = Object.assign(Object.create(TiloraApp.prototype), {
+    urlBar: input, btnWorkspace: button, btnBack: button, btnForward: button, btnReload: button,
+    btnSplitV: button, btnSplitH: button, editingAddress: false, scheduleSave() {}, updateNavButtons() {},
+    tileManager: { getFocusedTile: () => ({ id: 'selected' }), getCurrentUrl: () => committed },
+  });
+  app.setupEventListeners();
+  app.onUrlChanged('selected');
+  assert.equal(input.value, committed);
+  input.value = 'my search';
+  input.dispatchEvent(new Event('input'));
+  committed = 'https://example.test/watch/two';
+  app.onUrlChanged('selected');
+  assert.equal(input.value, 'my search');
+  input.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
+  assert.equal(input.value, committed);
+  input.value = 'abandoned draft';
+  input.dispatchEvent(new Event('input'));
+  input.dispatchEvent(new Event('blur'));
+  assert.equal(input.value, committed);
+});

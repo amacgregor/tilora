@@ -82,6 +82,7 @@ export class WindowManager {
       title: APP_NAME,
       backgroundColor: '#1e1e1e',
       fullscreenable: true,
+      autoHideMenuBar: true,
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,

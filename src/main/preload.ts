@@ -65,6 +65,8 @@ const api = {
     ipcRenderer.invoke('exit-window-fullscreen') as Promise<void>,
 
   // Workspace switching
+  showAppMenu: (x: number, y: number): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.APP_SHOW_MENU, x, y) as Promise<void>,
   showWorkspaceMenu: async (request: WorkspaceMenuRequest): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SHOW_MENU, request) as Promise<void>,
   onSwitchWorkspace: (callback: (index: number) => void): (() => void) => {

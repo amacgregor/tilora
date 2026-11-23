@@ -36,7 +36,6 @@ interface ManagedTileView {
   view: WebContentsView;
   windowId: string;
   bounds: Bounds;
-  url: string;
   title: string;
   isMuted: boolean;
   isAudioPlaying: boolean;
@@ -136,7 +135,6 @@ export class TileViewManager {
       view,
       windowId,
       bounds: { x: 0, y: 0, width: 0, height: 0 },
-      url: initialUrl,
       title: 'New Tab',
       isMuted: false,
       isAudioPlaying: false,
@@ -346,7 +344,10 @@ export class TileViewManager {
     const window = this.getWindow(managedView.windowId);
     if (!window || window.isDestroyed()) return false;
 
-    if (this.lastFocusedId.get(managedView.windowId) === id && managedView.view.webContents.isFocused()) return true;
+    if (this.lastFocusedId.get(managedView.windowId) === id && managedView.view.webContents.isFocused()) {
+      this.emitNavigationState(managedView);
+      return true;
+    }
 
     // Adding an existing child raises it without detaching the focused view.
     window.contentView.addChildView(managedView.view);
@@ -394,14 +395,14 @@ export class TileViewManager {
   /**
    * Get navigation state for a tile
    */
-  getNavigationState(id: string): NavigationStateUpdate | null {
+  getNavigationState(id: string, committedUrl?: string): NavigationStateUpdate | null {
     const managedView = this.views.get(id);
     if (!managedView) return null;
 
     const webContents = managedView.view.webContents;
     return {
       tileId: id,
-      url: webContents.getURL(),
+      url: committedUrl ?? webContents.getURL(),
       title: webContents.getTitle(),
       canGoBack: webContents.navigationHistory.canGoBack(),
       canGoForward: webContents.navigationHistory.canGoForward(),
@@ -477,14 +478,12 @@ export class TileViewManager {
     });
 
     webContents.on('did-navigate', (_event, url) => {
-      managedView.url = url;
-      this.emitNavigationState(managedView);
+      this.emitNavigationState(managedView, url);
     });
 
     webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
       if (!isMainFrame) return;
-      managedView.url = url;
-      this.emitNavigationState(managedView);
+      this.emitNavigationState(managedView, url);
     });
 
     webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
@@ -539,7 +538,10 @@ export class TileViewManager {
     // Focus detection - track when this view gets focused
     const notifyFocus = (): void => this.recordFocus(managedView);
 
-    webContents.on('focus', notifyFocus);
+    webContents.on('focus', () => {
+      notifyFocus();
+      this.emitNavigationState(managedView);
+    });
 
     let altClick = false;
     webContents.on('before-mouse-event', (_event, input) => {
@@ -575,18 +577,15 @@ export class TileViewManager {
       return { action: 'deny' };
     });
 
-    // Fullscreen handling - prevent window fullscreen and keep menu bar visible
+    // Keep HTML fullscreen inside the tile.
     webContents.on('enter-html-full-screen', () => {
       const window = this.getWindow(windowId);
       if (window && !window.isDestroyed()) {
-        // Prevent window fullscreen and restore menu bar
+        // Prevent window fullscreen
         setImmediate(() => {
           if (window.isFullScreen()) {
             window.setFullScreen(false);
           }
-          // Ensure menu bar stays visible
-          window.setMenuBarVisibility(true);
-          window.setAutoHideMenuBar(false);
         });
 
         // Force view to stay within its bounds
@@ -605,10 +604,6 @@ export class TileViewManager {
     webContents.on('leave-html-full-screen', () => {
       const window = this.getWindow(windowId);
       if (window && !window.isDestroyed()) {
-        // Ensure menu bar is visible after exiting fullscreen
-        window.setMenuBarVisibility(true);
-        window.setAutoHideMenuBar(false);
-
         // Re-apply bounds
         const bounds = managedView.bounds;
         view.setBounds({
@@ -637,11 +632,11 @@ export class TileViewManager {
   /**
    * Emit navigation state to renderer
    */
-  private emitNavigationState(managedView: ManagedTileView): void {
+  private emitNavigationState(managedView: ManagedTileView, committedUrl?: string): void {
     const window = this.getWindow(managedView.windowId);
     if (!window || window.isDestroyed()) return;
 
-    const state = this.getNavigationState(managedView.id);
+    const state = this.getNavigationState(managedView.id, committedUrl);
     if (state) {
       window.webContents.send(IPC_CHANNELS.TILE_VIEW_NAVIGATION_STATE, state);
     }

@@ -1,4 +1,5 @@
 import './styles/main.css';
+import { WINDOW_CONFIG } from '@shared/constants';
 import { TileManager } from './layout/tile-manager';
 import type { AppState, WorkspaceUpdate } from '@shared/workspace';
 import { createDefaultWorkspace } from '@shared/workspace';
@@ -9,6 +10,7 @@ import { createDefaultWorkspace } from '@shared/workspace';
 
 export class TiloraApp {
   private urlBar: HTMLInputElement;
+  private editingAddress = false;
   private btnBack: HTMLButtonElement;
   private btnForward: HTMLButtonElement;
   private btnReload: HTMLButtonElement;
@@ -28,6 +30,7 @@ export class TiloraApp {
   private readonly SAVE_DEBOUNCE_MS = 1000;
 
   constructor() {
+    document.documentElement.style.setProperty('--toolbar-height', WINDOW_CONFIG.toolbarHeight + 'px');
     this.urlBar = document.getElementById('url-bar') as HTMLInputElement;
     this.btnBack = document.getElementById('btn-back') as HTMLButtonElement;
     this.btnForward = document.getElementById('btn-forward') as HTMLButtonElement;
@@ -44,7 +47,7 @@ export class TiloraApp {
     // Setup callbacks
     this.tileManager.setCallbacks({
       onFocusChange: (tileId) => this.onTileFocused(tileId),
-      onUrlChange: (tileId, url) => this.onUrlChanged(tileId, url),
+      onUrlChange: tileId => this.onUrlChanged(tileId),
       onTitleChange: (tileId, title) => this.onTitleChanged(tileId, title),
     });
 
@@ -77,9 +80,11 @@ export class TiloraApp {
         const generation = this.switchGeneration;
         this.switching = true;
         await this.tileManager.restore(activeWorkspace);
-        if (generation === this.switchGeneration) this.switching = false;
-        this.updateWorkspaceButton();
-        this.urlBar.value = this.tileManager.getCurrentUrl();
+        if (generation === this.switchGeneration) {
+          this.switching = false;
+          this.updateWorkspaceButton();
+          this.syncAddress();
+        }
       }
 
       // Load and display profile
@@ -164,12 +169,13 @@ export class TiloraApp {
     void window.tilora.saveWorkspaces({
       activeWorkspaceId: next.id, workspaces: [...outgoing, next],
     }).then(saved => { if (!saved) console.error('Workspace switch write failed'); }).catch(console.error);
+    this.editingAddress = false;
     this.urlBar.value = '';
     this.updateWorkspaceButton();
     void this.tileManager.restore(next).then(() => {
       if (generation !== this.switchGeneration) return;
       this.switching = false;
-      this.urlBar.value = this.tileManager.getCurrentUrl();
+      this.syncAddress();
       this.updateNavButtons();
       this.scheduleSave();
     }).catch(error => console.error('Workspace restore failed', error));
@@ -189,23 +195,30 @@ export class TiloraApp {
     const workspace = this.appState.workspaces[this.activeWorkspaceIndex];
     if (workspace) {
       const label = document.getElementById('workspace-label');
-      if (label) label.textContent = `${workspace.name} (${this.activeWorkspaceIndex + 1}/${this.appState.workspaces.length})`;
-      this.btnWorkspace.title = `Choose workspace. Current: ${workspace.name}`;
+      if (label) label.textContent = workspace.name;
+      this.btnWorkspace.title = `Choose workspace · ${workspace.name} (${this.activeWorkspaceIndex + 1}/${this.appState.workspaces.length})`;
+      this.btnWorkspace.setAttribute('aria-label', this.btnWorkspace.title);
     }
   }
 
   private onTileFocused(_tileId: string): void {
-    // Update URL bar with focused tile's URL
-    this.urlBar.value = this.tileManager.getCurrentUrl();
+    this.editingAddress = false;
+    this.syncAddress();
     this.updateNavButtons();
     this.scheduleSave();
   }
 
-  private onUrlChanged(tileId: string, url: string): void {
+  private syncAddress(): void {
+    if (this.editingAddress) return;
+    const url = this.tileManager.getCurrentUrl();
+    if (this.urlBar.value !== url) this.urlBar.value = url;
+  }
+
+  private onUrlChanged(tileId: string): void {
     // Update URL bar if this is the focused tile
     const focused = this.tileManager.getFocusedTile();
     if (focused?.id === tileId) {
-      this.urlBar.value = url;
+      this.syncAddress();
       this.updateNavButtons();
     }
     this.scheduleSave();
@@ -225,25 +238,39 @@ export class TiloraApp {
       if (update) window.tilora.flushWorkspaces(update);
     });
 
-    this.btnWorkspace.addEventListener('click', () => {
-      if (!this.appState || this.btnWorkspace.getAttribute('aria-expanded') === 'true') return;
-      const bounds = this.btnWorkspace.getBoundingClientRect();
-      this.btnWorkspace.setAttribute('aria-expanded', 'true');
-      void window.tilora.showWorkspaceMenu({
+    const menuButton = document.getElementById('btn-menu') as HTMLButtonElement;
+    const bindMenu = (button: HTMLButtonElement, open: (x: number, y: number) => Promise<void>): void => {
+      button.addEventListener('click', () => {
+        if (button.getAttribute('aria-expanded') === 'true') return;
+        const bounds = button.getBoundingClientRect();
+        button.setAttribute('aria-expanded', 'true');
+        void open(bounds.left, bounds.bottom).catch(error => console.error('Could not open menu', error))
+          .finally(() => button.setAttribute('aria-expanded', 'false'));
+      });
+    };
+    bindMenu(menuButton, (x, y) => window.tilora.showAppMenu(x, y));
+    bindMenu(this.btnWorkspace, async (x, y) => {
+      if (this.appState) await window.tilora.showWorkspaceMenu({
         workspaces: this.appState.workspaces.map(workspace => workspace.name),
-        activeIndex: this.activeWorkspaceIndex,
-        x: bounds.left,
-        y: bounds.bottom,
-      }).catch(error => {
-        console.error('Could not open workspace menu:', error);
-      }).finally(() => {
-        this.btnWorkspace.setAttribute('aria-expanded', 'false');
+        activeIndex: this.activeWorkspaceIndex, x, y,
       });
     });
 
     // URL bar - navigate on Enter
+    this.urlBar.addEventListener('input', () => { this.editingAddress = true; });
+    this.urlBar.addEventListener('blur', () => {
+      this.editingAddress = false;
+      this.syncAddress();
+    });
     this.urlBar.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape') {
+        this.editingAddress = false;
+        this.syncAddress();
+        this.urlBar.select();
+      }
       if (e.key === 'Enter') {
+        this.editingAddress = false;
         void this.tileManager.navigate(this.urlBar.value);
       }
     });
@@ -325,26 +352,18 @@ export class TiloraApp {
     // Directional focus navigation
     window.tilora.onFocusLeft(() => {
       this.tileManager.focusDirection('left');
-      this.urlBar.value = this.tileManager.getCurrentUrl();
-      this.updateNavButtons();
     });
 
     window.tilora.onFocusRight(() => {
       this.tileManager.focusDirection('right');
-      this.urlBar.value = this.tileManager.getCurrentUrl();
-      this.updateNavButtons();
     });
 
     window.tilora.onFocusUp(() => {
       this.tileManager.focusDirection('up');
-      this.urlBar.value = this.tileManager.getCurrentUrl();
-      this.updateNavButtons();
     });
 
     window.tilora.onFocusDown(() => {
       this.tileManager.focusDirection('down');
-      this.urlBar.value = this.tileManager.getCurrentUrl();
-      this.updateNavButtons();
     });
 
     // Tile swapping

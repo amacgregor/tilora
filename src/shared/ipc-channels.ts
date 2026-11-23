@@ -29,6 +29,7 @@ export const IPC_CHANNELS = {
   RENAME_WORKSPACE: 'rename-workspace',
   WORKSPACE_CHANGED: 'workspace-changed',
   WORKSPACES_LIST: 'workspaces-list',
+  APP_SHOW_MENU: 'app:show-menu',
   WORKSPACE_SHOW_MENU: 'workspace:show-menu',
 
   // Audio

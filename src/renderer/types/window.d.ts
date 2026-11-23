@@ -64,6 +64,7 @@ interface TiloraAPI {
   exitWindowFullscreen: () => Promise<void>;
 
   // Workspace switching
+  showAppMenu: (x: number, y: number) => Promise<void>;
   showWorkspaceMenu: (request: WorkspaceMenuRequest) => Promise<void>;
   onSwitchWorkspace: (callback: (index: number) => void) => () => void;
   onNewWorkspace: (callback: () => void) => () => void;

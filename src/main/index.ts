@@ -83,7 +83,11 @@ function setupMenu(): void {
         {
           label: 'Focus URL Bar',
           accelerator: 'CmdOrCtrl+L',
-          click: () => sendToRenderer('focus-url-bar'),
+          click: () => {
+            const contents = windowManager.getFocusedWindow()?.window.webContents;
+            contents?.focus();
+            contents?.send('focus-url-bar');
+          },
         },
         { type: 'separator' },
         {
@@ -389,7 +393,21 @@ function sendToRenderer(channel: string, ...args: unknown[]): void {
   windowManager.sendToFocusedRenderer(channel, ...args);
 }
 
+function showMenuAt(menu: Menu, window: BrowserWindow, x: number, y: number): Promise<void> {
+  return new Promise(resolve => menu.popup({
+    window,
+    x: Number.isFinite(x) ? Math.max(0, Math.round(x)) : 0,
+    y: Number.isFinite(y) ? Math.max(0, Math.round(y)) : 0,
+    callback: resolve,
+  }));
+}
+
 // IPC handlers
+handleUI(IPC_CHANNELS.APP_SHOW_MENU, async (event, x: number, y: number) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const menu = Menu.getApplicationMenu();
+  if (window && menu) await showMenuAt(menu, window, x, y);
+});
 handleUI(IPC_CHANNELS.WORKSPACE_SHOW_MENU, async (event, request: WorkspaceMenuRequest) => {
   const browserWindow = BrowserWindow.fromWebContents(event.sender);
   if (!browserWindow || !windowManager.getWindowByBrowserWindow(browserWindow)) return;
@@ -407,15 +425,7 @@ handleUI(IPC_CHANNELS.WORKSPACE_SHOW_MENU, async (event, request: WorkspaceMenuR
     label: 'New Workspace',
     click: () => browserWindow.webContents.send('new-workspace'),
   });
-  const menu = Menu.buildFromTemplate(template);
-  await new Promise<void>((resolve) => {
-    menu.popup({
-      window: browserWindow,
-      x: Number.isFinite(request.x) ? Math.max(0, Math.round(request.x)) : 0,
-      y: Number.isFinite(request.y) ? Math.max(0, Math.round(request.y)) : 0,
-      callback: resolve,
-    });
-  });
+  await showMenuAt(Menu.buildFromTemplate(template), browserWindow, request.x, request.y);
 });
 
 handleUI('get-window-bounds', (event) => {

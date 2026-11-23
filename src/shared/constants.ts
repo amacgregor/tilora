@@ -17,7 +17,7 @@ export const WINDOW_CONFIG = {
   minHeight: 600,
   defaultWidth: 1280,
   defaultHeight: 800,
-  toolbarHeight: 52, // Extra margin to ensure toolbar is fully visible
+  toolbarHeight: 38, // Shared by the toolbar CSS and native tile bounds
 };
 
 export const LAYOUT_CONFIG = {

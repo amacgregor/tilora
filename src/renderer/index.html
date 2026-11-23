@@ -9,8 +9,9 @@
 <body>
   <div id="app">
     <!-- Toolbar - completely separate from content area -->
-    <div id="toolbar">
-      <div class="toolbar-section">
+    <div id="toolbar" role="group" aria-label="Browser controls">
+      <button id="btn-menu" type="button" title="Application menu" aria-label="Application menu" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg></button>
+      <div class="toolbar-section workspace-section">
         <span id="profile-indicator" class="profile-indicator" title="Profile"><span id="profile-label"></span></span>
         <button id="btn-workspace" class="workspace-btn" type="button" aria-label="Choose workspace" aria-haspopup="menu" aria-expanded="false"><span id="workspace-label">Workspace 1</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
       </div>
@@ -20,9 +21,9 @@
         <button id="btn-reload" title="Reload" aria-label="Reload" data-loading="false"><svg class="reload-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7a5 5 0 1 0 0 2M13 3v4H9"/></svg><svg class="stop-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4h8v8H4z"/></svg></button>
       </div>
       <div class="toolbar-section url-section">
-        <input type="text" id="url-bar" aria-label="Address or search" placeholder="Enter URL or search..." />
+        <input type="text" id="url-bar" aria-label="Address or search" placeholder="Search or enter address" spellcheck="false" autocomplete="off" autocapitalize="off" />
       </div>
-      <div class="toolbar-section">
+      <div class="toolbar-section split-controls">
         <button id="btn-split-v" title="Split Vertically" aria-label="Split vertically"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/><path d="M8 2v12"/></svg></button>
         <button id="btn-split-h" title="Split Horizontally" aria-label="Split horizontally"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/><path d="M2 8h12"/></svg></button>
       </div>

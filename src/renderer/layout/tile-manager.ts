@@ -42,7 +42,7 @@ export class TileManager {
 
   // Callbacks
   private onFocusChange?: (tileId: string) => void;
-  private onUrlChange?: (tileId: string, url: string) => void;
+  private onUrlChange?: (tileId: string) => void;
   private onTitleChange?: (tileId: string, title: string) => void;
   private onStateChange?: () => void;
 
@@ -102,6 +102,7 @@ export class TileManager {
         const tileId = this.getTileIdByViewId(data.tileId) || data.tileId;
         const proxy = this.tileProxies.get(tileId);
         if (proxy) {
+          const urlChanged = proxy.committedUrl !== data.url;
           proxy.committedUrl = data.url;
           if (data.url) proxy.url = data.url;
           proxy.title = data.title;
@@ -110,7 +111,9 @@ export class TileManager {
           proxy.isLoading = data.isLoading;
 
           if (tileId === this.focusedTileId) {
-            this.onUrlChange?.(tileId, data.url);
+            this.onUrlChange?.(tileId);
+          } else if (urlChanged) {
+            this.notifyStateChange();
           }
         }
       })
@@ -222,7 +225,7 @@ export class TileManager {
 
   setCallbacks(callbacks: {
     onFocusChange?: (tileId: string) => void;
-    onUrlChange?: (tileId: string, url: string) => void;
+    onUrlChange?: (tileId: string) => void;
     onTitleChange?: (tileId: string, title: string) => void;
   }): void {
     this.onFocusChange = callbacks.onFocusChange;
@@ -853,12 +856,6 @@ export class TileManager {
   private updateFocusedTile(tileId: string): void {
     this.focusedTileId = tileId;
     this.onFocusChange?.(tileId);
-
-    // Update URL bar with this tile's URL
-    const proxy = this.tileProxies.get(tileId);
-    if (proxy) {
-      this.onUrlChange?.(tileId, proxy.committedUrl);
-    }
 
     this.updateLayout();
   }
