@@ -5,13 +5,13 @@ const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
-const electron = { app: { isPackaged: false }, dialog: {}, ipcMain: {} };
+const electron = { app: { isPackaged: false }, contextBridge: {}, dialog: {}, ipcMain: {} };
 global.mockElectron = electron;
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier === 'electron') return {
       shortCircuit: true,
-      url: 'data:text/javascript,export const {app,dialog,ipcMain,BrowserWindow,WebContentsView,session}=globalThis.mockElectron;',
+      url: 'data:text/javascript,export const {app,contextBridge,dialog,ipcMain,BrowserWindow,WebContentsView,session}=globalThis.mockElectron;',
     };
     if (specifier.startsWith('@shared/')) {
       return { shortCircuit: true, url: pathToFileURL(path.resolve(__dirname, '../src/shared', specifier.slice(8) + '.ts')).href };
@@ -29,12 +29,14 @@ const { configureSitePermissions } = require('../src/main/site-permissions.ts');
 const { trusted, registerPage } = require('../src/main/trusted-ui.ts');
 
 function profile() {
+  const preloads = [];
   const session = {
-    registerPreloadScript() {},
+    preloads,
+    registerPreloadScript({ filePath }) { preloads.push(path.basename(filePath)); },
     setPermissionCheckHandler(fn) { this.check = fn; },
     setPermissionRequestHandler(fn) { this.request = fn; },
   };
-  configureSitePermissions(session, () => ({ isFocused: () => true }), 'tile-preload.js');
+  configureSitePermissions(session, () => ({ isFocused: () => true }), 'dist/main');
   return session;
 }
 
@@ -117,4 +119,46 @@ test('playback diagnostics are opt-in and discard arbitrary media metadata', asy
   client.emit('detach');
   assert.equal(client.listenerCount('message'), 0);
   assert.equal(contents.listenerCount('did-navigate'), 0);
+});
+
+test('the YouTube preload is opt-in and registered once per profile', t => {
+  const original = process.env.TILORA_YOUTUBE_H264;
+  t.after(() => {
+    if (original === undefined) delete process.env.TILORA_YOUTUBE_H264;
+    else process.env.TILORA_YOUTUBE_H264 = original;
+  });
+  delete process.env.TILORA_YOUTUBE_H264;
+  assert.ok(!profile().preloads.includes('youtube-h264-preload.js'));
+  process.env.TILORA_YOUTUBE_H264 = '1';
+  const session = profile();
+  configureSitePermissions(session, () => null, 'dist/main');
+  assert.equal(session.preloads.filter(name => name === 'youtube-h264-preload.js').length, 1);
+});
+
+test('YouTube codec preference filters video queries only when H.264 is available', () => {
+  const { configureYouTubePlayback } = require('../src/main/youtube-h264-preload.ts');
+  const { runInNewContext } = require('node:vm');
+  const avc = 'video/mp4; codecs="avc1.42E01E"';
+  let supportsH264 = true;
+  const nativeSupport = type => type === avc ? supportsH264 : type !== 'video/unknown';
+  const MediaSource = { isTypeSupported: nativeSupport };
+  electron.contextBridge.executeInMainWorld = ({ func }) =>
+    runInNewContext('(' + func.toString() + ')()', { MediaSource, window: { MediaSource } });
+  for (const origin of ['https://music.youtube.com', 'http://www.youtube.com', 'https://www.youtube.com.example']) {
+    configureYouTubePlayback(origin);
+    assert.equal(MediaSource.isTypeSupported, nativeSupport);
+  }
+  supportsH264 = false;
+  configureYouTubePlayback('https://www.youtube.com');
+  assert.equal(MediaSource.isTypeSupported, nativeSupport);
+  supportsH264 = true;
+  configureYouTubePlayback('https://www.youtube.com');
+  for (const type of ['video/mp4; codecs="av01.0.08M.08"', 'video/webm; codecs=vp9',
+    'Video/webm; CODECS = "opus, vp09.00.10.08"', 'video/webm; codecs="vp8"']) {
+    assert.equal(MediaSource.isTypeSupported(type), false, type);
+  }
+  for (const type of [avc, 'audio/webm; codecs="opus"', 'video/mp4', 'video/unknown',
+    'video/mp4; name="vp9"; codecs="avc1.640028"']) {
+    assert.equal(MediaSource.isTypeSupported(type), nativeSupport(type), type);
+  }
 });

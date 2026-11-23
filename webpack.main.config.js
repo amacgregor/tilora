@@ -135,4 +135,10 @@ const tilePreloadConfig = {
   output: { ...preloadConfig.output, filename: 'tile-preload.js' },
 };
 
-module.exports = [mainConfig, preloadConfig, overlayPreloadConfig, profileSelectorPreloadConfig, tilePreloadConfig];
+const youtubeH264PreloadConfig = {
+  ...preloadConfig,
+  entry: './src/main/youtube-h264-preload.ts',
+  output: { ...preloadConfig.output, filename: 'youtube-h264-preload.js' },
+};
+
+module.exports = [mainConfig, preloadConfig, overlayPreloadConfig, profileSelectorPreloadConfig, tilePreloadConfig, youtubeH264PreloadConfig];

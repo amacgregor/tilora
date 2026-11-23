@@ -919,5 +919,53 @@
       "854x480",
       "1280x720"
     ]
+  },
+  "youtubeCodecPreference": {
+    "scenario": "Same three saved YouTube watch pages playing simultaneously in fresh Tilora profiles on the RX 580. A fourth YouTube Music tile was open and idle. Each run requested 480p, allowed 8 seconds of warm-up after playback, then measured five 6-second intervals. YouTube could still adjust resolution. CPU is process CPU time per wall second across Electron-reported PIDs. Summed RSS includes shared pages. Runs were sequential on a live desktop.",
+    "runs": [
+      {
+        "preferenceEnabled": true,
+        "decoder": "VaapiVideoDecoder",
+        "codec": "h264",
+        "platformDecoder": true,
+        "meanAppCpuCores": 0.413,
+        "medianSummedRssMiB": 2184.0,
+        "meanHostBusyPercent": 32.5,
+        "frames": 2701,
+        "droppedFrames": 1,
+        "observedVideoHeights": [
+          480,
+          720
+        ]
+      },
+      {
+        "preferenceEnabled": false,
+        "decoder": "Dav1dVideoDecoder",
+        "codec": "av1",
+        "platformDecoder": false,
+        "meanAppCpuCores": 0.543,
+        "medianSummedRssMiB": 2264.3,
+        "meanHostBusyPercent": 32.5,
+        "frames": 2534,
+        "droppedFrames": 13,
+        "observedVideoHeights": [
+          480
+        ]
+      },
+      {
+        "preferenceEnabled": true,
+        "decoder": "VaapiVideoDecoder",
+        "codec": "h264",
+        "platformDecoder": true,
+        "meanAppCpuCores": 0.363,
+        "medianSummedRssMiB": 2019.7,
+        "meanHostBusyPercent": 33.6,
+        "frames": 2520,
+        "droppedFrames": 0,
+        "observedVideoHeights": [
+          480
+        ]
+      }
+    ]
   }
 }

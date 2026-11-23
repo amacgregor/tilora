@@ -1,4 +1,5 @@
 import { type BrowserWindow, dialog, type Session, type WebContents } from 'electron';
+import { join } from 'node:path';
 
 const configured = new WeakSet<Session>();
 const supported = new Set(['notifications', 'geolocation', 'media', 'fullscreen', 'pointerLock', 'clipboard-read']);
@@ -10,14 +11,17 @@ function secureOrigin(url: string): string | undefined {
 
 // Decisions live only in the profile session and expire on application exit.
 export function configureSitePermissions(
-  session: Session, owner: (contents: WebContents) => BrowserWindow | null, tilePreload: string,
+  session: Session, owner: (contents: WebContents) => BrowserWindow | null, preloadDirectory: string,
 ): void {
   if (configured.has(session)) return;
   configured.add(session);
   if (process.platform === 'linux') {
     session.registerPreloadScript({
-      type: 'frame', filePath: tilePreload,
+      type: 'frame', filePath: join(preloadDirectory, 'tile-preload.js'),
     });
+  }
+  if (process.env.TILORA_YOUTUBE_H264 === '1') {
+    session.registerPreloadScript({ type: 'frame', filePath: join(preloadDirectory, 'youtube-h264-preload.js') });
   }
   const decisions = new Map<string, boolean>();
   const pending = new WeakSet<WebContents>();

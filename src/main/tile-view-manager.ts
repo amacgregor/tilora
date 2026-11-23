@@ -8,7 +8,6 @@ import { configureSitePermissions } from './site-permissions';
  */
 
 import { WebContentsView, BrowserWindow, session } from 'electron';
-import { join } from 'node:path';
 import { Module } from 'node:module';
 import type {
   Bounds,
@@ -92,7 +91,7 @@ export class TileViewManager {
       const id = this.findTileByWebContents(contents);
       const tile = id && this.views.get(id);
       return tile ? this.getWindow(tile.windowId) : null;
-    }, join(__dirname, 'tile-preload.js'));
+    }, __dirname);
     return profileSession;
   }
 
