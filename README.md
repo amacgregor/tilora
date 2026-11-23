@@ -23,17 +23,17 @@ ln -s "$PWD/tilora" "$HOME/.local/bin/tilora"
 
 Then use `tilora` or `tilora dev`.
 
-### Prefer H.264 on YouTube
+### YouTube playback
+
+Tilora prefers H.264 by default on top-level YouTube video pages when the browser
+supports it. YouTube Music uses its own codec selection. If a video or resolution
+is unavailable in H.264, launch with the preference disabled for that session.
 
 ```sh
-TILORA_YOUTUBE_H264=1 ./tilora dev
+TILORA_YOUTUBE_H264=0 ./tilora dev
 ```
 
-This launch option lets YouTube select H.264 on machines with an H.264 hardware
-decoder. It applies to top-level YouTube video pages and preserves YouTube Music's
-codec choices. Quality options depend on the H.264 renditions available for each
-video. If a video or resolution is unavailable, relaunch with `./tilora dev`
-to restore YouTube's usual selection. The same option works with `./tilora`.
+The same setting works with `./tilora`.
 
 ### Playback diagnostics
 

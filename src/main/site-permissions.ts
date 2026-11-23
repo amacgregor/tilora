@@ -20,7 +20,7 @@ export function configureSitePermissions(
       type: 'frame', filePath: join(preloadDirectory, 'tile-preload.js'),
     });
   }
-  if (process.env.TILORA_YOUTUBE_H264 === '1') {
+  if (process.env.TILORA_YOUTUBE_H264 !== '0') {
     session.registerPreloadScript({ type: 'frame', filePath: join(preloadDirectory, 'youtube-h264-preload.js') });
   }
   const decisions = new Map<string, boolean>();

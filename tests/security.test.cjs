@@ -121,18 +121,20 @@ test('playback diagnostics are opt-in and discard arbitrary media metadata', asy
   assert.equal(contents.listenerCount('did-navigate'), 0);
 });
 
-test('the YouTube preload is opt-in and registered once per profile', t => {
+test('the YouTube preload defaults on, registers once per profile, and accepts an explicit opt-out', t => {
   const original = process.env.TILORA_YOUTUBE_H264;
   t.after(() => {
     if (original === undefined) delete process.env.TILORA_YOUTUBE_H264;
     else process.env.TILORA_YOUTUBE_H264 = original;
   });
   delete process.env.TILORA_YOUTUBE_H264;
-  assert.ok(!profile().preloads.includes('youtube-h264-preload.js'));
-  process.env.TILORA_YOUTUBE_H264 = '1';
   const session = profile();
   configureSitePermissions(session, () => null, 'dist/main');
   assert.equal(session.preloads.filter(name => name === 'youtube-h264-preload.js').length, 1);
+  process.env.TILORA_YOUTUBE_H264 = '0';
+  assert.ok(!profile().preloads.includes('youtube-h264-preload.js'));
+  process.env.TILORA_YOUTUBE_H264 = '1';
+  assert.ok(profile().preloads.includes('youtube-h264-preload.js'));
 });
 
 test('YouTube codec preference filters video queries only when H.264 is available', () => {
