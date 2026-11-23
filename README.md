@@ -23,6 +23,18 @@ ln -s "$PWD/tilora" "$HOME/.local/bin/tilora"
 
 Then use `tilora` or `tilora dev`.
 
+### Tile context menu
+
+Right-click a tile to mute it, listen to it alone, split it, or close it.
+Links, selections, text fields, images, and media have their own actions.
+Shift+F10 opens the menu from the keyboard. Inside an embedded player it opens
+the tile actions directly. Shift+right-click lets a site handle its own menu.
+
+### Updated close shortcuts
+
+Ctrl+W now closes the focused tile. Ctrl+Shift+W closes its window. On macOS,
+use Command in place of Ctrl. The last tile stays open until you close the window.
+
 ### YouTube playback
 
 Tilora prefers H.264 by default on top-level YouTube video pages when the browser

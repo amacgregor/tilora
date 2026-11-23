@@ -2,7 +2,7 @@
  * Type declarations for the tilora API exposed via preload
  */
 
-import type { AppState, WorkspaceMenuRequest, WorkspaceUpdate } from '../../shared/workspace';
+import type { AppState, TileMenuState, WorkspaceUpdate } from '../../shared/workspace';
 import type {
   BoundsUpdate,
   CreateTileResponse,
@@ -12,6 +12,7 @@ import type {
   FaviconUpdate,
   FullscreenUpdate,
   FocusUpdate,
+  TileContextCommand,
   SnapshotResponse,
 } from '../../shared/tile-ipc';
 import type { OverlayUpdatePayload } from '../../shared/overlay-types';
@@ -44,6 +45,7 @@ interface TilesAPI {
   onTitleUpdated: (callback: (data: { tileId: string; title: string }) => void) => () => void;
   onAudioState: (callback: (data: AudioStateUpdate) => void) => () => void;
   onLoadError: (callback: (data: ErrorUpdate) => void) => () => void;
+  onContextCommand: (callback: (command: TileContextCommand) => void) => () => void;
   onFocused: (callback: (data: FocusUpdate) => void) => () => void;
   onFullscreen: (callback: (data: FullscreenUpdate) => void) => () => void;
   onFavicon: (callback: (data: FaviconUpdate) => void) => () => void;
@@ -65,7 +67,8 @@ interface TiloraAPI {
 
   // Workspace switching
   showAppMenu: (x: number, y: number) => Promise<void>;
-  showWorkspaceMenu: (request: WorkspaceMenuRequest) => Promise<void>;
+  updateTileMenu: (state: TileMenuState) => Promise<void>;
+  showWorkspaceMenu: (x: number, y: number) => Promise<void>;
   onSwitchWorkspace: (callback: (index: number) => void) => () => void;
   onNewWorkspace: (callback: () => void) => () => void;
 

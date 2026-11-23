@@ -281,7 +281,8 @@ export function findAdjacentTile(
     y: current.bounds.y + current.bounds.height / 2,
   };
 
-  const candidates: Array<{ tileId: string; distance: number; alignment: number }> = [];
+  let closest: string | null = null;
+  let bestScore = Infinity;
 
   for (const tile of tileBounds) {
     if (tile.tileId === currentTileId) continue;
@@ -320,25 +321,15 @@ export function findAdjacentTile(
     }
 
     if (isInDirection && primaryDistance > 0) {
-      candidates.push({
-        tileId: tile.tileId,
-        distance: primaryDistance,
-        alignment,
-      });
+      // Favor alignment, retaining the first tile in layout order on a tie.
+      const score = alignment * 2 + primaryDistance;
+      if (score < bestScore) {
+        closest = tile.tileId;
+        bestScore = score;
+      }
     }
   }
-
-  if (candidates.length === 0) return null;
-
-  // Sort by alignment first (prefer tiles more aligned), then by distance
-  candidates.sort((a, b) => {
-    // Weight alignment heavily to prefer tiles in the same row/column
-    const aScore = a.alignment * 2 + a.distance;
-    const bScore = b.alignment * 2 + b.distance;
-    return aScore - bScore;
-  });
-
-  return candidates[0]!.tileId;
+  return closest;
 }
 
 /**
@@ -410,61 +401,35 @@ export function findAncestorSplits(
   return findAncestorSplits(root.second, tileId, [...ancestors, root]);
 }
 
-/**
- * Adjust split ratio in a specific direction
- * @param direction - Which direction to resize (left/right for horizontal, up/down for vertical)
- * @param delta - Amount to adjust (positive = grow in that direction)
- */
+// Keep the nearest divider of each orientation on the path to the focused tile.
+function findTileDividers(
+  node: LayoutNode, tileId: string, vertical?: SplitNode, horizontal?: SplitNode,
+): { vertical?: SplitNode; horizontal?: SplitNode } | undefined {
+  if (node.type === 'leaf') return node.tileId === tileId ? { vertical, horizontal } : undefined;
+  if (node.direction === 'vertical') vertical = node;
+  else horizontal = node;
+  return findTileDividers(node.first, tileId, vertical, horizontal)
+    ?? findTileDividers(node.second, tileId, vertical, horizontal);
+}
+
+function dividerMovement(dividers: ReturnType<typeof findTileDividers>, direction: Direction, delta: number) {
+  const split = direction === 'left' || direction === 'right' ? dividers?.vertical : dividers?.horizontal;
+  if (!split) return;
+  const step = direction === 'left' || direction === 'up' ? -delta : delta;
+  const ratio = Math.max(0.1, Math.min(0.9, split.ratio + step));
+  return ratio === split.ratio ? undefined : { split, ratio };
+}
+
+export function availableResizeDirections(root: LayoutNode, tileId: string): Direction[] {
+  const dividers = findTileDividers(root, tileId);
+  return (['left', 'right', 'up', 'down'] as const).filter(direction => dividerMovement(dividers, direction, 0.05));
+}
+
 export function adjustSplitInDirection(
-  root: LayoutNode,
-  tileId: string,
-  direction: Direction,
-  delta: number
+  root: LayoutNode, tileId: string, direction: Direction, delta: number,
 ): LayoutNode {
-  const ancestors = findAncestorSplits(root, tileId);
-  if (ancestors.length === 0) return root;
-
-  // Find the appropriate split to adjust based on direction
-  const isHorizontal = direction === 'left' || direction === 'right';
-  const splitDirection: SplitDirection = isHorizontal ? 'vertical' : 'horizontal';
-
-  // Find the nearest ancestor with the matching split direction
-  // Start from the innermost (closest to tile) and work outward
-  for (let i = ancestors.length - 1; i >= 0; i--) {
-    const split = ancestors[i]!;
-    if (split.direction === splitDirection) {
-      // Determine if tile is in first or second child
-      const position = whichChild(split, tileId);
-
-      // Calculate the delta based on position and direction
-      let adjustedDelta: number;
-
-      if (splitDirection === 'vertical') {
-        // Left/right resize
-        if (position === 'first') {
-          // Tile is on left, grow right edge = increase ratio
-          adjustedDelta = direction === 'right' ? delta : -delta;
-        } else {
-          // Tile is on right, grow left edge = decrease ratio
-          adjustedDelta = direction === 'left' ? -delta : delta;
-        }
-      } else {
-        // Up/down resize
-        if (position === 'first') {
-          // Tile is on top, grow bottom edge = increase ratio
-          adjustedDelta = direction === 'down' ? delta : -delta;
-        } else {
-          // Tile is on bottom, grow top edge = decrease ratio
-          adjustedDelta = direction === 'up' ? -delta : delta;
-        }
-      }
-
-      const newRatio = Math.max(0.1, Math.min(0.9, split.ratio + adjustedDelta));
-      return resizeSplit(root, split.id, newRatio);
-    }
-  }
-
-  return root;
+  const move = dividerMovement(findTileDividers(root, tileId), direction, delta);
+  return move ? resizeSplit(root, move.split.id, move.ratio) : root;
 }
 
 /**

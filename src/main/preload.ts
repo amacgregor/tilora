@@ -1,6 +1,6 @@
 import type { Profile } from '@shared/profile';
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppState, WorkspaceMenuRequest, WorkspaceUpdate } from '@shared/workspace';
+import type { AppState, TileMenuState, WorkspaceUpdate } from '@shared/workspace';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import type {
   CreateTileResponse,
@@ -11,6 +11,7 @@ import type {
   FaviconUpdate,
   FullscreenUpdate,
   FocusUpdate,
+  TileContextCommand,
   SnapshotResponse,
 } from '@shared/tile-ipc';
 import type { OverlayUpdatePayload } from '@shared/overlay-types';
@@ -67,8 +68,10 @@ const api = {
   // Workspace switching
   showAppMenu: (x: number, y: number): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.APP_SHOW_MENU, x, y) as Promise<void>,
-  showWorkspaceMenu: async (request: WorkspaceMenuRequest): Promise<void> =>
-    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SHOW_MENU, request) as Promise<void>,
+  updateTileMenu: (state: TileMenuState): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.TILE_MENU_STATE, state) as Promise<void>,
+  showWorkspaceMenu: (x: number, y: number): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SHOW_MENU, x, y) as Promise<void>,
   onSwitchWorkspace: (callback: (index: number) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, index: number): void => { callback(index); };
     ipcRenderer.on('switch-workspace', handler);
@@ -161,6 +164,7 @@ const api = {
     onTitleUpdated: createTypedListener<{ tileId: string; title: string }>(IPC_CHANNELS.TILE_VIEW_TITLE_UPDATED),
     onAudioState: createTypedListener<AudioStateUpdate>(IPC_CHANNELS.TILE_VIEW_AUDIO_STATE),
     onLoadError: createTypedListener<ErrorUpdate>(IPC_CHANNELS.TILE_VIEW_LOAD_ERROR),
+    onContextCommand: createTypedListener<TileContextCommand>(IPC_CHANNELS.TILE_CONTEXT_COMMAND),
     onFocused: createTypedListener<FocusUpdate>(IPC_CHANNELS.TILE_VIEW_FOCUSED),
     onFullscreen: createTypedListener<FullscreenUpdate>(IPC_CHANNELS.TILE_VIEW_FULLSCREEN),
     onFavicon: createTypedListener<FaviconUpdate>(IPC_CHANNELS.TILE_VIEW_FAVICON),

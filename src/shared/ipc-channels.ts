@@ -29,6 +29,7 @@ export const IPC_CHANNELS = {
   RENAME_WORKSPACE: 'rename-workspace',
   WORKSPACE_CHANGED: 'workspace-changed',
   WORKSPACES_LIST: 'workspaces-list',
+  TILE_MENU_STATE: 'app:tile-menu-state',
   APP_SHOW_MENU: 'app:show-menu',
   WORKSPACE_SHOW_MENU: 'workspace:show-menu',
 
@@ -66,6 +67,8 @@ export const IPC_CHANNELS = {
   TILE_VIEW_INDICATOR_CLICK: 'tile-view:indicator-click',
   TILE_VIEW_AUDIO_STATE: 'tile-view:audio-state',
   TILE_VIEW_LOAD_ERROR: 'tile-view:load-error',
+  TILE_CONTEXT_COMMAND: 'tile-view:context-command',
+  TILE_MEDIA_PLAYBACK: 'tile-view:media-playback',
   TILE_VIEW_FOCUSED: 'tile-view:focused',
   TILE_VIEW_FULLSCREEN: 'tile-view:fullscreen',
   TILE_VIEW_FAVICON: 'tile-view:favicon',

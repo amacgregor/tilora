@@ -122,3 +122,9 @@ export interface SnapshotResponse {
   tileId: string;
   dataUrl: string;
 }
+
+export type TileContextAction =
+  | { action: 'solo' | 'split-vertical' | 'split-horizontal' | 'close' }
+  | { action: 'open-link'; url: string };
+
+export type TileContextCommand = TileContextAction & { viewId: string };

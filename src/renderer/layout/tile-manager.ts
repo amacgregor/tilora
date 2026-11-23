@@ -20,9 +20,10 @@ import {
   findAdjacentTile,
   swapTiles,
   adjustSplitInDirection,
+  availableResizeDirections,
 } from './bsp';
 import { type TileProxy, type SleepingTile, createTileProxy } from './tile-proxy';
-import type { Workspace, TileState } from '@shared/workspace';
+import { MENU_DIRECTIONS, type TileMenuState, type Workspace, type TileState } from '@shared/workspace';
 import type { BoundsUpdate } from '@shared/tile-ipc';
 import type { OverlayTileState, OverlayUpdatePayload } from '@shared/overlay-types';
 import { LAYOUT_CONFIG, TILE_LIFECYCLE, WINDOW_CONFIG } from '@shared/constants';
@@ -42,6 +43,9 @@ export class TileManager {
 
   // Callbacks
   private onFocusChange?: (tileId: string) => void;
+  private neighbors: Direction[] = [];
+  private resizeDirections: Direction[] = [];
+  private onMenuChange?: () => void;
   private onUrlChange?: (tileId: string) => void;
   private onTitleChange?: (tileId: string, title: string) => void;
   private onStateChange?: () => void;
@@ -137,8 +141,10 @@ export class TileManager {
         const tileId = this.getTileIdByViewId(data.tileId) || data.tileId;
         const proxy = this.tileProxies.get(tileId);
         if (proxy) {
-          if (proxy.isMuted !== data.isMuted) this.notifyStateChange();
-          proxy.isMuted = data.isMuted;
+          if (proxy.isMuted !== data.isMuted) {
+            proxy.isMuted = data.isMuted;
+            this.notifyStateChange();
+          }
           proxy.isAudioPlaying = data.isPlaying;
           this.updateAudioIndicator(tileId);
         }
@@ -203,6 +209,18 @@ export class TileManager {
       })
     );
 
+    this.eventUnsubscribers.push(tiles.onContextCommand(command => {
+      const tileId = this.getTileIdByViewId(command.viewId);
+      if (this.isRestoring || !tileId) return;
+      switch (command.action) {
+        case 'open-link': void this.openInNewTile(command.url, true, 'vertical', tileId); break;
+        case 'solo': void this.setWorkspaceMute(tileId); break;
+        case 'split-vertical': void this.split('vertical', tileId); break;
+        case 'split-horizontal': void this.split('horizontal', tileId); break;
+        case 'close': void this.closeTile(tileId); break;
+      }
+    }));
+
     // Open link in new tile (middle-click, Alt+middle-click for horizontal)
     this.eventUnsubscribers.push(
       window.tilora.onOpenInNewTile(({ url, focusNew, splitHorizontal }) => {
@@ -225,10 +243,12 @@ export class TileManager {
 
   setCallbacks(callbacks: {
     onFocusChange?: (tileId: string) => void;
+    onMenuChange?: () => void;
     onUrlChange?: (tileId: string) => void;
     onTitleChange?: (tileId: string, title: string) => void;
   }): void {
     this.onFocusChange = callbacks.onFocusChange;
+    this.onMenuChange = callbacks.onMenuChange;
     this.onUrlChange = callbacks.onUrlChange;
     this.onTitleChange = callbacks.onTitleChange;
   }
@@ -258,14 +278,14 @@ export class TileManager {
 
     // Create proxy with the ID from main process
     const proxy = createTileProxy(tileId, url, response.tileId);
-    proxy.isMuted = muted;
+    proxy.isMuted = this.sleepingTiles.get(tileId)?.isMuted ?? muted;
 
     this.tileProxies.set(tileId, proxy);
     this.tileByView.set(proxy.viewId, tileId);
     this.createFocusIndicator(tileId);
 
     // Apply mute state if needed
-    if (muted) {
+    if (proxy.isMuted) {
       await window.tilora.tiles.setMuted(response.tileId, true);
     }
 
@@ -459,32 +479,24 @@ export class TileManager {
    * Mute all tiles except the focused one
    */
   async muteAllExceptFocused(): Promise<void> {
-    const promises: Promise<void>[] = [];
-    for (const [tileId, proxy] of this.tileProxies) {
-      if (tileId === this.focusedTileId) {
-        proxy.isMuted = false;
-        promises.push(window.tilora.tiles.setMuted(this.getViewId(tileId), false).then(() => {}));
-      } else {
-        proxy.isMuted = true;
-        promises.push(window.tilora.tiles.setMuted(this.getViewId(tileId), true).then(() => {}));
-      }
-      this.updateAudioIndicator(tileId);
-    }
-    await Promise.all(promises);
-    this.notifyStateChange();
+    if (this.focusedTileId) await this.setWorkspaceMute(this.focusedTileId);
   }
 
-  /**
-   * Unmute all tiles
-   */
   async unmuteAll(): Promise<void> {
-    const promises: Promise<void>[] = [];
-    for (const [tileId, proxy] of this.tileProxies) {
-      proxy.isMuted = false;
-      promises.push(window.tilora.tiles.setMuted(this.getViewId(tileId), false).then(() => {}));
-      this.updateAudioIndicator(tileId);
+    await this.setWorkspaceMute(null);
+  }
+
+  private async setWorkspaceMute(onlyUnmuted: string | null): Promise<void> {
+    for (const tile of this.sleepingTiles.values()) {
+      tile.isMuted = onlyUnmuted !== null && tile.id !== onlyUnmuted;
     }
-    await Promise.all(promises);
+    await Promise.all(Array.from(this.tileProxies.values(), async proxy => {
+      const muted = onlyUnmuted !== null && proxy.id !== onlyUnmuted;
+      if (proxy.isMuted === muted) return;
+      proxy.isMuted = muted;
+      this.updateAudioIndicator(proxy.id);
+      await window.tilora.tiles.setMuted(proxy.viewId, muted);
+    }));
     this.notifyStateChange();
   }
 
@@ -632,6 +644,11 @@ export class TileManager {
 
     const tileBounds = calculateBounds(this.layout, containerBounds);
 
+    const focused = this.focusedTileId;
+    this.resizeDirections = focused ? availableResizeDirections(this.layout, focused) : [];
+    this.neighbors = focused ? MENU_DIRECTIONS.filter(dir => findAdjacentTile(tileBounds, focused, dir)) : [];
+    this.onMenuChange?.();
+
     // Collect bounds updates for batch IPC call
     const boundsUpdates: BoundsUpdate[] = [];
 
@@ -754,10 +771,10 @@ export class TileManager {
   /**
    * Split the focused tile
    */
-  async split(direction: SplitDirection): Promise<string | null> {
-    if (this.isRestoring || !this.focusedTileId) return null;
+  async split(direction: SplitDirection, tileId = this.focusedTileId): Promise<string | null> {
+    if (this.isRestoring || !tileId) return null;
 
-    const result = splitNode(this.layout, this.focusedTileId, direction);
+    const result = splitNode(this.layout, tileId, direction);
     if (!result) return null;
 
     this.layout = result.newRoot;
@@ -777,8 +794,8 @@ export class TileManager {
    * @param focusNew - Whether to focus the new tile
    * @param direction - Split direction ('vertical' = side by side, 'horizontal' = stacked)
    */
-  async openInNewTile(url: string, focusNew: boolean = true, direction: SplitDirection = 'vertical'): Promise<void> {
-    const originalTileId = this.focusedTileId;
+  async openInNewTile(url: string, focusNew: boolean = true, direction: SplitDirection = 'vertical',
+    originalTileId = this.focusedTileId): Promise<void> {
     if (this.isRestoring || !originalTileId) return;
 
     // Split to create a new tile
@@ -832,6 +849,7 @@ export class TileManager {
     }
 
     this.updateLayout();
+    this.notifyStateChange();
     return true;
   }
 
@@ -933,6 +951,20 @@ export class TileManager {
     return proxy?.isLoading || false;
   }
 
+  getMenuState(ready: boolean): TileMenuState {
+    const focused = ready ? this.getFocusedTile() : null;
+    return {
+      hasTile: !!focused,
+      multipleTiles: !!focused && this.layout.type === 'split',
+      loading: !!focused?.isLoading,
+      muted: !!focused?.isMuted,
+      canGoBack: !!focused?.canGoBack,
+      canGoForward: !!focused?.canGoForward,
+      neighbors: focused ? this.neighbors : [],
+      resizeDirections: focused ? this.resizeDirections : [],
+    };
+  }
+
   /**
    * Get tile count
    */
@@ -994,6 +1026,7 @@ export class TileManager {
 
     // Update layout to recalculate bounds - tiles will get new positions
     this.updateLayout();
+    this.notifyStateChange();
     return true;
   }
 
@@ -1003,8 +1036,11 @@ export class TileManager {
   resizeInDirection(direction: Direction, delta: number = 0.05): boolean {
     if (!this.focusedTileId) return false;
 
-    this.layout = adjustSplitInDirection(this.layout, this.focusedTileId, direction, delta);
+    const resized = adjustSplitInDirection(this.layout, this.focusedTileId, direction, delta);
+    if (resized === this.layout) return false;
+    this.layout = resized;
     this.updateLayout();
+    this.notifyStateChange();
     return true;
   }
 
@@ -1332,6 +1368,7 @@ export class TileManager {
 
   private notifyStateChange(): void {
     this.onStateChange?.();
+    this.onMenuChange?.();
   }
 }
 

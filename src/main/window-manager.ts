@@ -118,23 +118,13 @@ export class WindowManager {
     registerPage(window, 'workspace', rendererPath);
     void window.loadFile(rendererPath);
 
-    // Track fullscreen state
-    let userTriggeredFullscreen = false;
-
     // Prevent HTML5 fullscreen from webviews taking over the entire screen
     window.webContents.on('enter-html-full-screen', () => {
-      if (!userTriggeredFullscreen && !window.isDestroyed()) {
+      if (!window.isDestroyed()) {
         setImmediate(() => {
           window?.setFullScreen(false);
         });
       }
-    });
-
-    window.on('enter-full-screen', () => {
-      if (!userTriggeredFullscreen && !window.isDestroyed()) {
-        window.setFullScreen(false);
-      }
-      userTriggeredFullscreen = false;
     });
 
     // Save geometry on move/resize (debounced)

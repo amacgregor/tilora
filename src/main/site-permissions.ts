@@ -15,11 +15,7 @@ export function configureSitePermissions(
 ): void {
   if (configured.has(session)) return;
   configured.add(session);
-  if (process.platform === 'linux') {
-    session.registerPreloadScript({
-      type: 'frame', filePath: join(preloadDirectory, 'tile-preload.js'),
-    });
-  }
+  session.registerPreloadScript({ type: 'frame', filePath: join(preloadDirectory, 'tile-preload.js') });
   if (process.env.TILORA_YOUTUBE_H264 !== '0') {
     session.registerPreloadScript({ type: 'frame', filePath: join(preloadDirectory, 'youtube-h264-preload.js') });
   }

@@ -28,6 +28,9 @@ type ExtensionCallback = {
   onTileFocused?: (tileId: string) => void;
 };
 
+type TileContextMenuHandler = (window: BrowserWindow, view: WebContentsView, viewId: string,
+  params?: Electron.ContextMenuParams) => void;
+
 /**
  * Internal representation of a managed tile view
  */
@@ -43,7 +46,7 @@ interface ManagedTileView {
 }
 
 // Check if we're on Linux - need injected CSS indicators instead of overlay
-function allowedTileUrl(url: string): boolean {
+export function allowedTileUrl(url: string): boolean {
   const parsed = URL.parse(url);
   return parsed?.protocol === 'https:' || parsed?.protocol === 'http:' || url === 'about:blank';
 }
@@ -57,11 +60,16 @@ export class TileViewManager {
   private views: Map<string, ManagedTileView> = new Map();
   private windowViews: Map<string, Set<string>> = new Map(); // windowId -> tileIds
   private lastFocusedId: Map<string, string> = new Map(); // windowId -> tileId
+  private contextMenuHandler?: TileContextMenuHandler;
   private extensionCallbacks: ExtensionCallback = {};
   private extensionPreload: string | undefined;
 
   // Window to profile mapping for per-profile sessions
   private windowProfiles: Map<string, string> = new Map(); // windowId -> profileId
+
+  setContextMenuHandler(handler: TileContextMenuHandler): void {
+    this.contextMenuHandler = handler;
+  }
 
   /**
    * Set the profile for a window
@@ -459,6 +467,11 @@ export class TileViewManager {
     const { id, view, windowId } = managedView;
     const webContents = view.webContents;
 
+    webContents.on('context-menu', (_event, params) => {
+      const window = this.getWindow(windowId);
+      if (window && !window.isDestroyed()) this.contextMenuHandler?.(window, view, id, params);
+    });
+
     webContents.on('will-navigate', (event) => {
       if (!allowedTileUrl(event.url)) event.preventDefault();
     });
@@ -550,8 +563,17 @@ export class TileViewManager {
         altClick = input.modifiers?.includes('alt') ?? false;
       }
     });
-    webContents.on('before-input-event', (_event, input) => {
-      if (input.type === 'keyDown') notifyFocus();
+    webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      notifyFocus();
+      // Embedded sites own their DOM events. Keep tile commands reachable even
+      // when a player consumes both the context menu and its keyboard shortcut.
+      if (input.key === 'F10' && input.shift && !input.control && !input.alt && !input.meta &&
+          webContents.focusedFrame?.parent && this.contextMenuHandler) {
+        event.preventDefault();
+        const window = this.getWindow(windowId);
+        if (!input.isAutoRepeat && window && !window.isDestroyed()) this.contextMenuHandler(window, view, id);
+      }
     });
 
     // Handle new window requests (middle-click, target="_blank", etc.)

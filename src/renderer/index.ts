@@ -10,6 +10,7 @@ import { createDefaultWorkspace } from '@shared/workspace';
 
 export class TiloraApp {
   private urlBar: HTMLInputElement;
+  private lastMenuState = '';
   private editingAddress = false;
   private btnBack: HTMLButtonElement;
   private btnForward: HTMLButtonElement;
@@ -46,6 +47,7 @@ export class TiloraApp {
 
     // Setup callbacks
     this.tileManager.setCallbacks({
+      onMenuChange: () => this.updateTileMenu(),
       onFocusChange: (tileId) => this.onTileFocused(tileId),
       onUrlChange: tileId => this.onUrlChanged(tileId),
       onTitleChange: (tileId, title) => this.onTitleChanged(tileId, title),
@@ -172,6 +174,7 @@ export class TiloraApp {
     this.editingAddress = false;
     this.urlBar.value = '';
     this.updateWorkspaceButton();
+    this.updateNavButtons();
     void this.tileManager.restore(next).then(() => {
       if (generation !== this.switchGeneration) return;
       this.switching = false;
@@ -249,12 +252,7 @@ export class TiloraApp {
       });
     };
     bindMenu(menuButton, (x, y) => window.tilora.showAppMenu(x, y));
-    bindMenu(this.btnWorkspace, async (x, y) => {
-      if (this.appState) await window.tilora.showWorkspaceMenu({
-        workspaces: this.appState.workspaces.map(workspace => workspace.name),
-        activeIndex: this.activeWorkspaceIndex, x, y,
-      });
-    });
+    bindMenu(this.btnWorkspace, (x, y) => window.tilora.showWorkspaceMenu(x, y));
 
     // URL bar - navigate on Enter
     this.urlBar.addEventListener('input', () => { this.editingAddress = true; });
@@ -414,9 +412,18 @@ export class TiloraApp {
     });
   }
 
+  private updateTileMenu(): void {
+    const state = this.tileManager.getMenuState(!this.switching);
+    const key = JSON.stringify(state);
+    if (key === this.lastMenuState) return;
+    this.lastMenuState = key;
+    void window.tilora.updateTileMenu(state).catch(console.error);
+  }
+
   private updateNavButtons(): void {
-    this.btnBack.disabled = !this.tileManager.canGoBack();
-    this.btnForward.disabled = !this.tileManager.canGoForward();
+    this.updateTileMenu();
+    this.btnBack.disabled = this.switching || !this.tileManager.canGoBack();
+    this.btnForward.disabled = this.switching || !this.tileManager.canGoForward();
 
     if (this.tileManager.isLoading()) {
       this.btnReload.dataset.loading = 'true';

@@ -75,11 +75,18 @@ export interface WorkspaceUpdate {
   workspaces: Workspace[];
 }
 
-export interface WorkspaceMenuRequest {
-  workspaces: string[];
-  activeIndex: number;
-  x: number;
-  y: number;
+export const MENU_DIRECTIONS = ['left', 'down', 'up', 'right'] as const;
+export type MenuDirection = typeof MENU_DIRECTIONS[number];
+
+export interface TileMenuState {
+  hasTile: boolean;
+  multipleTiles: boolean;
+  muted: boolean;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  neighbors: MenuDirection[];
+  resizeDirections: MenuDirection[];
 }
 
 /**
