@@ -1,0 +1,1048 @@
+{
+  "revision": "a322918",
+  "platform": "Linux/X11, Radeon RX 580, Electron 45.4.1, development bundle",
+  "scenario": "Same Electron instance within each run, disposable profile, four distinct loopback sites. Three 1080p H.264/AAC videos play then pause. Switch to a fifth site with a single empty fixture page, restore the four tiles, restart playback, close the three video tiles individually and switch back to the empty page. Each cycle has its own copy of the same saved four-tile layout.",
+  "measurement": "RSS sums the Electron process tree and can double-count shared pages. Each settled reading is the median of three observations 1.5, 2.25, and 3 seconds after the transition. Partial PSS covers readable processes only. PID exit checks were made at settle time. Timings start when sending the workspace switch and end after the selected visible, natively focused page or all visible pages finish main-frame loading and respond to a DOM query. Polling interval was 10 ms.",
+  "primaryRun": {
+    "cycles": [
+      {
+        "cycle": 1,
+        "open": {
+          "focusedMs": 74.7,
+          "allMs": 97.1
+        },
+        "playing": {
+          "rssMiB": 1222,
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 173.7
+        },
+        "paused": {
+          "rssMiB": 1222.4,
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 173.9
+        },
+        "switched": {
+          "rssMiB": 838.7,
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 169.4
+        },
+        "switchRenderersRemaining": 0,
+        "restore": {
+          "focusedMs": 97,
+          "allMs": 118.6
+        },
+        "afterClose": {
+          "rssMiB": 839,
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 169.1
+        },
+        "closedRenderersRemaining": 0,
+        "end": {
+          "rssMiB": 838.7,
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 168.7
+        }
+      },
+      {
+        "cycle": 2,
+        "open": {
+          "focusedMs": 75.4,
+          "allMs": 96
+        },
+        "playing": {
+          "rssMiB": 1224.4,
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 174.4
+        },
+        "paused": {
+          "rssMiB": 1224.5,
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 174.3
+        },
+        "switched": {
+          "rssMiB": 840.6,
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 170
+        },
+        "switchRenderersRemaining": 0,
+        "restore": {
+          "focusedMs": 71.9,
+          "allMs": 104.2
+        },
+        "afterClose": {
+          "rssMiB": 840.8,
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 169
+        },
+        "closedRenderersRemaining": 0,
+        "end": {
+          "rssMiB": 841,
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 168.9
+        }
+      },
+      {
+        "cycle": 3,
+        "open": {
+          "focusedMs": 96.8,
+          "allMs": 118.2
+        },
+        "playing": {
+          "rssMiB": 1227.3,
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 174.8
+        },
+        "paused": {
+          "rssMiB": 1227.6,
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 174.8
+        },
+        "switched": {
+          "rssMiB": 842.5,
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 170.1
+        },
+        "switchRenderersRemaining": 0,
+        "restore": {
+          "focusedMs": 123.7,
+          "allMs": 144.8
+        },
+        "afterClose": {
+          "rssMiB": 844.9,
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 171.7
+        },
+        "closedRenderersRemaining": 0,
+        "end": {
+          "rssMiB": 844.2,
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 170.8
+        }
+      }
+    ],
+    "timings": [
+      {
+        "focusedMs": 74.8,
+        "allMs": 96.1
+      },
+      {
+        "focusedMs": 159.2,
+        "allMs": 180.5
+      },
+      {
+        "focusedMs": 184.1,
+        "allMs": 205.8
+      },
+      {
+        "focusedMs": 145.1,
+        "allMs": 168.1
+      },
+      {
+        "focusedMs": 141.6,
+        "allMs": 164.2
+      },
+      {
+        "focusedMs": 184.1,
+        "allMs": 205.1
+      },
+      {
+        "focusedMs": 89.8,
+        "allMs": 115.7
+      },
+      {
+        "focusedMs": 101.5,
+        "allMs": 136.8
+      },
+      {
+        "focusedMs": 175.6,
+        "allMs": 196.4
+      },
+      {
+        "focusedMs": 211.8,
+        "allMs": 236.4
+      },
+      {
+        "focusedMs": 62.1,
+        "allMs": 87.3
+      },
+      {
+        "focusedMs": 178.9,
+        "allMs": 200.1
+      }
+    ],
+    "baseline": {
+      "rssMiB": 744.8,
+      "processes": 9,
+      "pssReadable": 5,
+      "readablePssMiB": 145.3
+    }
+  },
+  "extendedRun": {
+    "cycles": [
+      {
+        "cycle": 1,
+        "open": {
+          "focusedMs": 131.4,
+          "allMs": 162.4
+        },
+        "playing": {
+          "rssMiB": 1222.5,
+          "rssByRoleMiB": {
+            "Browser": 190.5,
+            "Other": 129.4,
+            "Network Service": 89.3,
+            "Audio Service": 72.1,
+            "GPU": 176.3,
+            "Tab": 564.8
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 174.3
+        },
+        "paused": {
+          "rssMiB": 1222.5,
+          "rssByRoleMiB": {
+            "Browser": 190.6,
+            "Other": 129.4,
+            "Network Service": 89.3,
+            "Audio Service": 72.1,
+            "GPU": 176.2,
+            "Tab": 564.8
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 174.3
+        },
+        "switched": {
+          "rssMiB": 837.7,
+          "rssByRoleMiB": {
+            "Browser": 190.2,
+            "Other": 129.6,
+            "Network Service": 83.1,
+            "Audio Service": 73,
+            "GPU": 170,
+            "Tab": 191.7
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 169.5
+        },
+        "switchRenderersRemaining": 0,
+        "restore": {
+          "focusedMs": 100.1,
+          "allMs": 121
+        },
+        "afterClose": {
+          "rssMiB": 839.3,
+          "rssByRoleMiB": {
+            "Browser": 190.1,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73.1,
+            "GPU": 170.6,
+            "Tab": 192.4
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 169.7
+        },
+        "closedRenderersRemaining": 0,
+        "end": {
+          "rssMiB": 841.8,
+          "rssByRoleMiB": {
+            "Browser": 191.4,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73,
+            "GPU": 170.3,
+            "Tab": 194.2
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 169.5
+        }
+      },
+      {
+        "cycle": 2,
+        "open": {
+          "focusedMs": 130.9,
+          "allMs": 152.1
+        },
+        "playing": {
+          "rssMiB": 1226.4,
+          "rssByRoleMiB": {
+            "Browser": 193.4,
+            "Other": 129.6,
+            "Network Service": 89.5,
+            "Audio Service": 73.1,
+            "GPU": 176.7,
+            "Tab": 564.1
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 175.7
+        },
+        "paused": {
+          "rssMiB": 1226.5,
+          "rssByRoleMiB": {
+            "Browser": 193.4,
+            "Other": 129.6,
+            "Network Service": 89.5,
+            "Audio Service": 73.3,
+            "GPU": 176.5,
+            "Tab": 564.3
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 175.5
+        },
+        "switched": {
+          "rssMiB": 841.8,
+          "rssByRoleMiB": {
+            "Browser": 192.4,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73.2,
+            "GPU": 170.5,
+            "Tab": 192.6
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 170.8
+        },
+        "switchRenderersRemaining": 0,
+        "restore": {
+          "focusedMs": 85.3,
+          "allMs": 108.2
+        },
+        "afterClose": {
+          "rssMiB": 842.4,
+          "rssByRoleMiB": {
+            "Browser": 192,
+            "Other": 129.6,
+            "Network Service": 83.8,
+            "Audio Service": 73.2,
+            "GPU": 170.6,
+            "Tab": 193.2
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 170
+        },
+        "closedRenderersRemaining": 0,
+        "end": {
+          "rssMiB": 841.9,
+          "rssByRoleMiB": {
+            "Browser": 192.1,
+            "Other": 129.6,
+            "Network Service": 83.6,
+            "Audio Service": 73.2,
+            "GPU": 170.4,
+            "Tab": 193.1
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 169.6
+        }
+      },
+      {
+        "cycle": 3,
+        "open": {
+          "focusedMs": 70,
+          "allMs": 92.3
+        },
+        "playing": {
+          "rssMiB": 1228.9,
+          "rssByRoleMiB": {
+            "Browser": 193.9,
+            "Other": 129.6,
+            "Network Service": 89.9,
+            "Audio Service": 73.3,
+            "GPU": 176.7,
+            "Tab": 565.6
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 175.9
+        },
+        "paused": {
+          "rssMiB": 1229.2,
+          "rssByRoleMiB": {
+            "Browser": 194,
+            "Other": 129.6,
+            "Network Service": 89.9,
+            "Audio Service": 73.3,
+            "GPU": 176.7,
+            "Tab": 565.6
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 176
+        },
+        "switched": {
+          "rssMiB": 843.8,
+          "rssByRoleMiB": {
+            "Browser": 193.2,
+            "Other": 129.6,
+            "Network Service": 83.8,
+            "Audio Service": 73.2,
+            "GPU": 170.5,
+            "Tab": 193.5
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 171.1
+        },
+        "switchRenderersRemaining": 0,
+        "restore": {
+          "focusedMs": 87.1,
+          "allMs": 119.5
+        },
+        "afterClose": {
+          "rssMiB": 845.1,
+          "rssByRoleMiB": {
+            "Browser": 193.4,
+            "Other": 129.6,
+            "Network Service": 83.8,
+            "Audio Service": 73.3,
+            "GPU": 171,
+            "Tab": 194
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 171.9
+        },
+        "closedRenderersRemaining": 0,
+        "end": {
+          "rssMiB": 845.2,
+          "rssByRoleMiB": {
+            "Browser": 193.4,
+            "Other": 129.6,
+            "Network Service": 83.8,
+            "Audio Service": 73.3,
+            "GPU": 170.5,
+            "Tab": 194.6
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 171.3
+        }
+      },
+      {
+        "cycle": 4,
+        "open": {
+          "focusedMs": 68.7,
+          "allMs": 89.6
+        },
+        "playing": {
+          "rssMiB": 1231.3,
+          "rssByRoleMiB": {
+            "Browser": 194.8,
+            "Other": 129.6,
+            "Network Service": 89.9,
+            "Audio Service": 73.3,
+            "GPU": 177.2,
+            "Tab": 566.5
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 177.1
+        },
+        "paused": {
+          "rssMiB": 1230,
+          "rssByRoleMiB": {
+            "Browser": 194.6,
+            "Other": 129.6,
+            "Network Service": 89.5,
+            "Audio Service": 73.3,
+            "GPU": 176.4,
+            "Tab": 566.5
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 175.6
+        },
+        "switched": {
+          "rssMiB": 844.9,
+          "rssByRoleMiB": {
+            "Browser": 193.6,
+            "Other": 129.6,
+            "Network Service": 83.5,
+            "Audio Service": 73.2,
+            "GPU": 170.4,
+            "Tab": 194.6
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 170.8
+        },
+        "switchRenderersRemaining": 0,
+        "restore": {
+          "focusedMs": 108.9,
+          "allMs": 150.4
+        },
+        "afterClose": {
+          "rssMiB": 845.2,
+          "rssByRoleMiB": {
+            "Browser": 193.5,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73.3,
+            "GPU": 170.3,
+            "Tab": 195
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 170.6
+        },
+        "closedRenderersRemaining": 0,
+        "end": {
+          "rssMiB": 844.7,
+          "rssByRoleMiB": {
+            "Browser": 193.5,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73.2,
+            "GPU": 170,
+            "Tab": 194.9
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 170.2
+        }
+      },
+      {
+        "cycle": 5,
+        "open": {
+          "focusedMs": 73.7,
+          "allMs": 94.8
+        },
+        "playing": {
+          "rssMiB": 1231.5,
+          "rssByRoleMiB": {
+            "Browser": 194.4,
+            "Other": 129.6,
+            "Network Service": 89.9,
+            "Audio Service": 73.4,
+            "GPU": 177,
+            "Tab": 567.3
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 176.3
+        },
+        "paused": {
+          "rssMiB": 1231.3,
+          "rssByRoleMiB": {
+            "Browser": 194.7,
+            "Other": 129.6,
+            "Network Service": 89.5,
+            "Audio Service": 73.4,
+            "GPU": 176.7,
+            "Tab": 567.4
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 176
+        },
+        "switched": {
+          "rssMiB": 845.5,
+          "rssByRoleMiB": {
+            "Browser": 193.7,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73.3,
+            "GPU": 170.2,
+            "Tab": 195.3
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 170.6
+        },
+        "switchRenderersRemaining": 0,
+        "restore": {
+          "focusedMs": 76.8,
+          "allMs": 87.9
+        },
+        "afterClose": {
+          "rssMiB": 847.6,
+          "rssByRoleMiB": {
+            "Browser": 194.6,
+            "Other": 129.6,
+            "Network Service": 83.5,
+            "Audio Service": 73.3,
+            "GPU": 170.8,
+            "Tab": 195.8
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 172.2
+        },
+        "closedRenderersRemaining": 0,
+        "end": {
+          "rssMiB": 846.4,
+          "rssByRoleMiB": {
+            "Browser": 194.3,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73.3,
+            "GPU": 170.2,
+            "Tab": 195.6
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 171.2
+        }
+      },
+      {
+        "cycle": 6,
+        "open": {
+          "focusedMs": 120.8,
+          "allMs": 141.7
+        },
+        "playing": {
+          "rssMiB": 1232.3,
+          "rssByRoleMiB": {
+            "Browser": 194.8,
+            "Other": 129.6,
+            "Network Service": 89.6,
+            "Audio Service": 73.4,
+            "GPU": 176.9,
+            "Tab": 568.1
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 176.4
+        },
+        "paused": {
+          "rssMiB": 1232.5,
+          "rssByRoleMiB": {
+            "Browser": 195,
+            "Other": 129.6,
+            "Network Service": 89.6,
+            "Audio Service": 73.4,
+            "GPU": 176.8,
+            "Tab": 568.2
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 176.4
+        },
+        "switched": {
+          "rssMiB": 847,
+          "rssByRoleMiB": {
+            "Browser": 194.2,
+            "Other": 129.6,
+            "Network Service": 83.5,
+            "Audio Service": 73.3,
+            "GPU": 170.7,
+            "Tab": 195.6
+          },
+          "processes": 11,
+          "pssReadable": 6,
+          "readablePssMiB": 171.7
+        },
+        "switchRenderersRemaining": 0,
+        "restore": {
+          "focusedMs": 67.9,
+          "allMs": 89.1
+        },
+        "afterClose": {
+          "rssMiB": 849.5,
+          "rssByRoleMiB": {
+            "Browser": 194.1,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73.3,
+            "GPU": 171.5,
+            "Tab": 197.5
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 172.3
+        },
+        "closedRenderersRemaining": 0,
+        "end": {
+          "rssMiB": 848.5,
+          "rssByRoleMiB": {
+            "Browser": 194.2,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73.3,
+            "GPU": 170.9,
+            "Tab": 197.1
+          },
+          "processes": 11,
+          "pssReadable": 6,
+          "readablePssMiB": 171.7
+        }
+      },
+      {
+        "cycle": 7,
+        "open": {
+          "focusedMs": 77.3,
+          "allMs": 100.9
+        },
+        "playing": {
+          "rssMiB": 1234.6,
+          "rssByRoleMiB": {
+            "Browser": 195.5,
+            "Other": 129.6,
+            "Network Service": 89.9,
+            "Audio Service": 73.4,
+            "GPU": 177,
+            "Tab": 569.1
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 177.4
+        },
+        "paused": {
+          "rssMiB": 1233.7,
+          "rssByRoleMiB": {
+            "Browser": 195.2,
+            "Other": 129.6,
+            "Network Service": 89.6,
+            "Audio Service": 73.4,
+            "GPU": 176.7,
+            "Tab": 569.2
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 176.4
+        },
+        "switched": {
+          "rssMiB": 848,
+          "rssByRoleMiB": {
+            "Browser": 194.2,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73.3,
+            "GPU": 170.1,
+            "Tab": 197.4
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 171
+        },
+        "switchRenderersRemaining": 0,
+        "restore": {
+          "focusedMs": 93.5,
+          "allMs": 105
+        },
+        "afterClose": {
+          "rssMiB": 850,
+          "rssByRoleMiB": {
+            "Browser": 194.4,
+            "Other": 129.6,
+            "Network Service": 83.5,
+            "Audio Service": 73.4,
+            "GPU": 170.9,
+            "Tab": 198.3
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 171.9
+        },
+        "closedRenderersRemaining": 0,
+        "end": {
+          "rssMiB": 848.8,
+          "rssByRoleMiB": {
+            "Browser": 194.3,
+            "Other": 129.6,
+            "Network Service": 83.3,
+            "Audio Service": 73.3,
+            "GPU": 170.5,
+            "Tab": 197.9
+          },
+          "processes": 11,
+          "pssReadable": 6,
+          "readablePssMiB": 171.2
+        }
+      },
+      {
+        "cycle": 8,
+        "open": {
+          "focusedMs": 142.2,
+          "allMs": 165.7
+        },
+        "playing": {
+          "rssMiB": 1235.5,
+          "rssByRoleMiB": {
+            "Browser": 196.6,
+            "Other": 129.6,
+            "Network Service": 89.5,
+            "Audio Service": 73.4,
+            "GPU": 177.3,
+            "Tab": 569
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 177.1
+        },
+        "paused": {
+          "rssMiB": 1235.7,
+          "rssByRoleMiB": {
+            "Browser": 196.8,
+            "Other": 129.6,
+            "Network Service": 89.5,
+            "Audio Service": 73.4,
+            "GPU": 177.2,
+            "Tab": 569.2
+          },
+          "processes": 13,
+          "pssReadable": 6,
+          "readablePssMiB": 177.2
+        },
+        "switched": {
+          "rssMiB": 850.5,
+          "rssByRoleMiB": {
+            "Browser": 195.8,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73.3,
+            "GPU": 171,
+            "Tab": 197.3
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 172.2
+        },
+        "switchRenderersRemaining": 0,
+        "restore": {
+          "focusedMs": 69,
+          "allMs": 91.7
+        },
+        "afterClose": {
+          "rssMiB": 852.2,
+          "rssByRoleMiB": {
+            "Browser": 195.8,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73.3,
+            "GPU": 172.2,
+            "Tab": 198
+          },
+          "processes": 10,
+          "pssReadable": 6,
+          "readablePssMiB": 173.2
+        },
+        "closedRenderersRemaining": 0,
+        "end": {
+          "rssMiB": 851.1,
+          "rssByRoleMiB": {
+            "Browser": 196.3,
+            "Other": 129.6,
+            "Network Service": 83.4,
+            "Audio Service": 73.3,
+            "GPU": 171,
+            "Tab": 197.6
+          },
+          "processes": 11,
+          "pssReadable": 6,
+          "readablePssMiB": 172.4
+        }
+      }
+    ],
+    "baseline": {
+      "rssMiB": 744.6,
+      "rssByRoleMiB": {
+        "Browser": 182.2,
+        "Other": 129.2,
+        "Network Service": 82.4,
+        "GPU": 162,
+        "Tab": 188.7
+      },
+      "processes": 9,
+      "pssReadable": 5,
+      "readablePssMiB": 145.6
+    },
+    "afterIdle": {
+      "rssMiB": 847.5,
+      "rssByRoleMiB": {
+        "Browser": 194.6,
+        "Other": 129.6,
+        "Network Service": 83.3,
+        "Audio Service": 73.2,
+        "GPU": 169.1,
+        "Tab": 197.6
+      },
+      "processes": 10,
+      "pssReadable": 6,
+      "readablePssMiB": 168.8
+    }
+  },
+  "heapCheck": {
+    "method": "Separate no-playback control. At each checkpoint collect garbage in the main and workspace UI processes, then read the UI document, DOM node and listener counts. One workspace switch pair is a switch from the empty page to four tiles and back.",
+    "samples": [
+      {
+        "switchPairs": 6,
+        "browserHeapMiB": 4.8,
+        "uiDom": {
+          "documents": 1,
+          "jsEventListeners": 11,
+          "nodes": 91
+        },
+        "uiHeapMiB": 1,
+        "webContents": 2,
+        "mem": {
+          "rssMiB": 762.3,
+          "rssByRoleMiB": {
+            "Browser": 189.7,
+            "Other": 130.1,
+            "Network Service": 83,
+            "GPU": 163.6,
+            "Tab": 196
+          },
+          "processes": 10,
+          "pssReadable": 5,
+          "readablePssMiB": 151.7
+        }
+      },
+      {
+        "switchPairs": 21,
+        "browserHeapMiB": 4.9,
+        "uiDom": {
+          "documents": 1,
+          "jsEventListeners": 11,
+          "nodes": 91
+        },
+        "uiHeapMiB": 1,
+        "webContents": 2,
+        "mem": {
+          "rssMiB": 766.9,
+          "rssByRoleMiB": {
+            "Browser": 191.6,
+            "Other": 130.1,
+            "Network Service": 83.2,
+            "GPU": 164.6,
+            "Tab": 197.4
+          },
+          "processes": 10,
+          "pssReadable": 5,
+          "readablePssMiB": 154.6
+        }
+      },
+      {
+        "switchPairs": 36,
+        "browserHeapMiB": 5,
+        "uiDom": {
+          "documents": 1,
+          "jsEventListeners": 11,
+          "nodes": 91
+        },
+        "uiHeapMiB": 1,
+        "webContents": 2,
+        "mem": {
+          "rssMiB": 767.4,
+          "rssByRoleMiB": {
+            "Browser": 192,
+            "Other": 130.1,
+            "Network Service": 83.3,
+            "GPU": 165.2,
+            "Tab": 196.9
+          },
+          "processes": 10,
+          "pssReadable": 5,
+          "readablePssMiB": 155.3
+        }
+      },
+      {
+        "switchPairs": 51,
+        "browserHeapMiB": 5,
+        "uiDom": {
+          "documents": 1,
+          "jsEventListeners": 11,
+          "nodes": 91
+        },
+        "uiHeapMiB": 1,
+        "webContents": 2,
+        "mem": {
+          "rssMiB": 769.3,
+          "rssByRoleMiB": {
+            "Browser": 191.8,
+            "Other": 130.1,
+            "Network Service": 83.4,
+            "GPU": 165.9,
+            "Tab": 198.2
+          },
+          "processes": 10,
+          "pssReadable": 5,
+          "readablePssMiB": 156
+        }
+      },
+      {
+        "switchPairs": 66,
+        "browserHeapMiB": 5,
+        "uiDom": {
+          "documents": 1,
+          "jsEventListeners": 11,
+          "nodes": 91
+        },
+        "uiHeapMiB": 1,
+        "webContents": 2,
+        "mem": {
+          "rssMiB": 770.4,
+          "rssByRoleMiB": {
+            "Browser": 192,
+            "Other": 130.1,
+            "Network Service": 83.5,
+            "GPU": 166.5,
+            "Tab": 198.4
+          },
+          "processes": 10,
+          "pssReadable": 5,
+          "readablePssMiB": 156.7
+        }
+      }
+    ]
+  },
+  "restoreExperiments": [
+    {
+      "change": "Focus the selected tile before creating siblings",
+      "existing": {
+        "restores": 24,
+        "medianFocusedMs": 150.4,
+        "medianAllMs": 177.2
+      },
+      "candidate": {
+        "restores": 24,
+        "medianFocusedMs": 152.9,
+        "medianAllMs": 180.9
+      }
+    },
+    {
+      "change": "Issue sibling tile creation IPC calls concurrently",
+      "existing": {
+        "restores": 24,
+        "medianFocusedMs": 129.5,
+        "medianAllMs": 147.3
+      },
+      "candidate": {
+        "restores": 24,
+        "medianFocusedMs": 147.7,
+        "medianAllMs": 158.9
+      }
+    }
+  ],
+  "currentRestoreControl": {
+    "restores": 48,
+    "medianFocusedMs": 139.9,
+    "medianAllMs": 165.9
+  }
+}

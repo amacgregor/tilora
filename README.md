@@ -56,6 +56,23 @@ lack element samples, and tiles that share a renderer also share its CPU reading
 A waiting event can accompany startup or a seek. Diagnostic records omit page
 addresses and titles. Sampling ends when the tile closes or its debugger detaches.
 
+### Workspace lifecycle benchmark (Linux)
+
+Run this from the checkout on a graphical desktop. Pass a local 1080p H.264 MP4
+with an audio track and at least five seconds of footage.
+
+```sh
+npm run build
+node scripts/benchmark-workspaces.cjs /path/to/clip.mp4
+```
+
+The benchmark opens a temporary profile and serves the fixture on loopback.
+It plays and pauses three videos, switches to a single empty fixture page,
+restores the four-tile workspace, and closes the three playing tiles. The final
+`REPORT` line includes renderer exit counts, summed RSS, partial PSS coverage,
+and timings for the focused tile and all four pages. Use `--cycles=8` for a
+longer memory run or `--timings-only` for twelve restore measurements.
+
 ### Linux sandbox
 
 On Linux, Electron needs an OS-supported sandbox. Use an enabled user namespace
