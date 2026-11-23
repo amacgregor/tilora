@@ -1,3 +1,4 @@
+import { registerPage, trusted } from './trusted-ui';
 /**
  * OverlayManager - Manages transparent overlay windows for tile indicators
  *
@@ -5,7 +6,7 @@
  * to display focus borders and audio indicators on top of WebContentsViews.
  */
 
-import { BrowserWindow, ipcMain, app } from 'electron';
+import { BrowserWindow, ipcMain } from 'electron';
 import * as path from 'path';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import type { OverlayUpdatePayload } from '@shared/overlay-types';
@@ -70,6 +71,7 @@ export class OverlayManager {
 
     // Load overlay HTML
     const overlayPath = path.join(__dirname, '../renderer/overlay.html');
+    registerPage(overlay, 'overlay', overlayPath);
     void overlay.loadFile(overlayPath);
 
     // Show when ready
@@ -163,6 +165,7 @@ export class OverlayManager {
   private setupIpcHandlers(): void {
     // Handle mute toggle from overlay
     ipcMain.on(IPC_CHANNELS.OVERLAY_TOGGLE_MUTE, (event, tileId: string) => {
+      if (!trusted(event, ['overlay'])) return;
       // Find the parent window for this overlay
       for (const managed of this.overlays.values()) {
         if (managed.window.webContents.id === event.sender.id) {

@@ -1,5 +1,4 @@
 import { BrowserView, BrowserWindow, session } from 'electron';
-import { v4 as uuidv4 } from 'uuid';
 import { Tile, Bounds, NavigationState } from '@shared/types';
 import { DEFAULT_PREFERENCES, WINDOW_CONFIG } from '@shared/constants';
 
@@ -46,7 +45,7 @@ export class ViewManager {
   }
 
   createView(url?: string): string {
-    const id = uuidv4();
+    const id = crypto.randomUUID();
     const initialUrl = url || DEFAULT_PREFERENCES.defaultUrl;
 
     const view = new BrowserView({

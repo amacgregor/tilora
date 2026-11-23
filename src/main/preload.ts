@@ -1,12 +1,10 @@
+import type { Profile } from '@shared/profile';
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppState } from '@shared/workspace';
+import type { AppState, WorkspaceMenuRequest, WorkspaceUpdate } from '@shared/workspace';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import type {
-  CreateTileRequest,
   CreateTileResponse,
   BoundsUpdate,
-  NavigateRequest,
-  MuteRequest,
   NavigationStateUpdate,
   AudioStateUpdate,
   ErrorUpdate,
@@ -22,8 +20,9 @@ import type { OverlayUpdatePayload } from '@shared/overlay-types';
  */
 function createListener(channel: string): (callback: () => void) => () => void {
   return (callback: () => void): (() => void) => {
-    ipcRenderer.on(channel, callback);
-    return (): void => { ipcRenderer.removeListener(channel, callback); };
+    const handler = (): void => callback();
+    ipcRenderer.on(channel, handler);
+    return (): void => { ipcRenderer.removeListener(channel, handler); };
   };
 }
 
@@ -46,6 +45,8 @@ const api = {
     ipcRenderer.invoke('get-window-bounds') as Promise<{ width: number; height: number }>,
   getWindowId: async (): Promise<string | null> =>
     ipcRenderer.invoke('get-window-id') as Promise<string | null>,
+  getWindowProfile: async (): Promise<{ id: string; name: string; color: string } | null> =>
+    ipcRenderer.invoke(IPC_CHANNELS.GET_WINDOW_PROFILE) as Promise<{ id: string; name: string; color: string } | null>,
 
   // Persistence
   loadAppState: async (): Promise<AppState> =>
@@ -53,11 +54,19 @@ const api = {
   saveAppState: async (state: AppState): Promise<boolean> =>
     ipcRenderer.invoke('save-app-state', state) as Promise<boolean>,
 
+  flushWorkspaces: (update: WorkspaceUpdate): void => {
+    ipcRenderer.sendSync('flush-workspaces', update);
+  },
+  saveWorkspaces: (update: WorkspaceUpdate): Promise<boolean> =>
+    ipcRenderer.invoke('save-workspaces', update) as Promise<boolean>,
+
   // Fullscreen control
   exitWindowFullscreen: async (): Promise<void> =>
     ipcRenderer.invoke('exit-window-fullscreen') as Promise<void>,
 
   // Workspace switching
+  showWorkspaceMenu: async (request: WorkspaceMenuRequest): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.WORKSPACE_SHOW_MENU, request) as Promise<void>,
   onSwitchWorkspace: (callback: (index: number) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, index: number): void => { callback(index); };
     ipcRenderer.on('switch-workspace', handler);
@@ -110,7 +119,7 @@ const api = {
   tiles: {
     // Lifecycle
     create: async (url?: string): Promise<CreateTileResponse> =>
-      ipcRenderer.invoke(IPC_CHANNELS.TILE_VIEW_CREATE, { url } as CreateTileRequest) as Promise<CreateTileResponse>,
+      ipcRenderer.invoke(IPC_CHANNELS.TILE_VIEW_CREATE, { url }) as Promise<CreateTileResponse>,
 
     destroy: async (tileId: string): Promise<boolean> =>
       ipcRenderer.invoke(IPC_CHANNELS.TILE_VIEW_DESTROY, tileId) as Promise<boolean>,
@@ -121,7 +130,7 @@ const api = {
 
     // Navigation
     navigate: async (id: string, url: string): Promise<boolean> =>
-      ipcRenderer.invoke(IPC_CHANNELS.TILE_VIEW_NAVIGATE, { id, url } as NavigateRequest) as Promise<boolean>,
+      ipcRenderer.invoke(IPC_CHANNELS.TILE_VIEW_NAVIGATE, { id, url }) as Promise<boolean>,
 
     goBack: async (id: string): Promise<boolean> =>
       ipcRenderer.invoke(IPC_CHANNELS.TILE_VIEW_GO_BACK, id) as Promise<boolean>,
@@ -137,7 +146,7 @@ const api = {
 
     // State
     setMuted: async (id: string, muted: boolean): Promise<boolean> =>
-      ipcRenderer.invoke(IPC_CHANNELS.TILE_VIEW_SET_MUTED, { id, muted } as MuteRequest) as Promise<boolean>,
+      ipcRenderer.invoke(IPC_CHANNELS.TILE_VIEW_SET_MUTED, { id, muted }) as Promise<boolean>,
 
     focus: async (id: string): Promise<boolean> =>
       ipcRenderer.invoke(IPC_CHANNELS.TILE_VIEW_FOCUS, id) as Promise<boolean>,
@@ -158,6 +167,7 @@ const api = {
 
   // Overlay API
   overlay: {
+    enabled: process.platform !== 'linux',
     updateTiles: async (payload: OverlayUpdatePayload): Promise<void> =>
       ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_UPDATE_TILES, payload) as Promise<void>,
 
@@ -178,6 +188,22 @@ const api = {
       ipcRenderer.invoke(IPC_CHANNELS.EXTENSION_PAUSE_REGISTRATION) as Promise<void>,
     resumeRegistration: async (): Promise<void> =>
       ipcRenderer.invoke(IPC_CHANNELS.EXTENSION_RESUME_REGISTRATION) as Promise<void>,
+  },
+
+  // Profile management
+  profiles: {
+    list: async () =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROFILE_LIST) as Promise<Profile[]>,
+    get: async (profileId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROFILE_GET, profileId) as Promise<Profile | null>,
+    create: async (name: string, color?: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROFILE_CREATE, name, color) as Promise<Profile>,
+    update: async (profileId: string, updates: { name?: string; color?: string }) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROFILE_UPDATE, profileId, updates) as Promise<Profile | null>,
+    delete: async (profileId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROFILE_DELETE, profileId) as Promise<boolean>,
+    setDefault: async (profileId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.PROFILE_SET_DEFAULT, profileId) as Promise<boolean>,
   },
 };
 

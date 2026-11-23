@@ -1,16 +1,23 @@
+import { handleUI, trusted } from './trusted-ui';
 import { app, BrowserWindow, ipcMain, Menu, dialog } from 'electron';
 import { windowManager } from './window-manager';
 import { tileViewManager } from './tile-view-manager';
 import { extensionManager } from './extension-manager';
-import { installExtensionFromWebStore } from './crx-downloader';
+import { profileManager } from './profile-manager';
+import { showProfileSelector, setupProfileSelectorIPC } from './profile-selector';
 import { registerTileIpcHandlers } from './ipc-tile-bridge';
-import { saveAppState, getAllWindowIds, clearAllState } from './persistence';
-import type { AppState } from '@shared/workspace';
+import { pendingStateWrites, getAllWindowIds, clearAllState } from './persistence';
+import type { AppState, WorkspaceMenuRequest, WorkspaceUpdate } from '@shared/workspace';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import type { OverlayUpdatePayload } from '@shared/overlay-types';
+import type { Profile } from '@shared/profile';
 
 // Enable autoplay for audio/video (required for YouTube, etc.)
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+function menuAction(action: () => Promise<void>): () => void {
+  return () => { void action().catch(error => console.error('Menu action failed', error)); };
+}
 
 function setupMenu(): void {
   const template: Electron.MenuItemConstructorOptions[] = [
@@ -20,7 +27,13 @@ function setupMenu(): void {
         {
           label: 'New Window',
           accelerator: 'CmdOrCtrl+N',
-          click: () => windowManager.createWindow(),
+          click: menuAction(async () => {
+            const parentWindow = BrowserWindow.getFocusedWindow() || undefined;
+            const profileId = await showProfileSelector(parentWindow);
+            if (profileId) {
+              windowManager.createWindow(undefined, profileId);
+            }
+          }),
         },
         { type: 'separator' },
         {
@@ -214,7 +227,7 @@ function setupMenu(): void {
       submenu: extensionManager.isEnabled() ? [
         {
           label: 'Install from Chrome Web Store...',
-          click: async () => {
+          click: menuAction(async () => {
             // Show input dialog for extension URL/ID
             const focused = BrowserWindow.getFocusedWindow();
             if (!focused) return;
@@ -232,7 +245,7 @@ function setupMenu(): void {
 
             if (response === 1) {
               const { clipboard } = await import('electron');
-              const clipboardText = clipboard.readText().trim();
+              const clipboardText = (await clipboard.readText()).trim();
 
               if (!clipboardText) {
                 await dialog.showMessageBox(focused, {
@@ -254,7 +267,7 @@ function setupMenu(): void {
                 resizable: false,
                 webPreferences: { nodeIntegration: false, contextIsolation: true },
               });
-              progressWindow.loadURL(`data:text/html,
+              await progressWindow.loadURL(`data:text/html,
                 <html>
                 <body style="font-family: system-ui; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #2d2d2d; color: white;">
                   <div style="text-align: center;">
@@ -267,6 +280,7 @@ function setupMenu(): void {
               progressWindow.show();
 
               try {
+                const { installExtensionFromWebStore } = await import('./crx-downloader');
                 const result = await installExtensionFromWebStore(clipboardText);
                 progressWindow.close();
 
@@ -295,11 +309,11 @@ function setupMenu(): void {
                 });
               }
             }
-          },
+          }),
         },
         {
           label: 'Load from Folder...',
-          click: async () => {
+          click: menuAction(async () => {
             const result = await dialog.showOpenDialog({
               properties: ['openDirectory'],
               title: 'Select Extension Folder',
@@ -322,12 +336,12 @@ function setupMenu(): void {
                 });
               }
             }
-          },
+          }),
         },
         { type: 'separator' },
         {
           label: 'View Loaded Extensions',
-          click: async () => {
+          click: menuAction(async () => {
             const extensions = extensionManager.getLoadedExtensions();
             if (extensions.length === 0) {
               await dialog.showMessageBox({
@@ -343,7 +357,7 @@ function setupMenu(): void {
                 message: `${extensions.length} extension(s) loaded:\n\n${extList}`,
               });
             }
-          },
+          }),
         },
       ] : [
         {
@@ -376,7 +390,35 @@ function sendToRenderer(channel: string, ...args: unknown[]): void {
 }
 
 // IPC handlers
-ipcMain.handle('get-window-bounds', (event) => {
+handleUI(IPC_CHANNELS.WORKSPACE_SHOW_MENU, async (event, request: WorkspaceMenuRequest) => {
+  const browserWindow = BrowserWindow.fromWebContents(event.sender);
+  if (!browserWindow || !windowManager.getWindowByBrowserWindow(browserWindow)) return;
+  if (!request || !Array.isArray(request.workspaces) || request.workspaces.length === 0 ||
+      request.workspaces.length > 100 || !Number.isInteger(request.activeIndex) ||
+      request.activeIndex < 0 || request.activeIndex >= request.workspaces.length) return;
+
+  const template: Electron.MenuItemConstructorOptions[] = request.workspaces.map((name, index) => ({
+    label: typeof name === 'string' ? name.slice(0, 100) : `Workspace ${index + 1}`,
+    type: 'radio',
+    checked: index === request.activeIndex,
+    click: () => browserWindow.webContents.send('switch-workspace', index),
+  }));
+  template.push({ type: 'separator' }, {
+    label: 'New Workspace',
+    click: () => browserWindow.webContents.send('new-workspace'),
+  });
+  const menu = Menu.buildFromTemplate(template);
+  await new Promise<void>((resolve) => {
+    menu.popup({
+      window: browserWindow,
+      x: Number.isFinite(request.x) ? Math.max(0, Math.round(request.x)) : 0,
+      y: Number.isFinite(request.y) ? Math.max(0, Math.round(request.y)) : 0,
+      callback: resolve,
+    });
+  });
+});
+
+handleUI('get-window-bounds', (event) => {
   const webContents = event.sender;
   const browserWindow = BrowserWindow.fromWebContents(webContents);
   if (!browserWindow) return { width: 800, height: 600 };
@@ -384,7 +426,7 @@ ipcMain.handle('get-window-bounds', (event) => {
   return { width: size[0] ?? 800, height: size[1] ?? 600 };
 });
 
-ipcMain.handle('get-window-id', (event) => {
+handleUI('get-window-id', (event) => {
   const webContents = event.sender;
   const browserWindow = BrowserWindow.fromWebContents(webContents);
   if (!browserWindow) return null;
@@ -392,7 +434,7 @@ ipcMain.handle('get-window-id', (event) => {
   return context?.id || null;
 });
 
-ipcMain.handle('load-app-state', (event) => {
+handleUI('load-app-state', (event) => {
   const webContents = event.sender;
   const browserWindow = BrowserWindow.fromWebContents(webContents);
   if (!browserWindow) return null;
@@ -400,7 +442,7 @@ ipcMain.handle('load-app-state', (event) => {
   return context?.appState || null;
 });
 
-ipcMain.handle('save-app-state', (event, state: AppState) => {
+handleUI('save-app-state', (event, state: AppState) => {
   const webContents = event.sender;
   const browserWindow = BrowserWindow.fromWebContents(webContents);
   if (!browserWindow) return false;
@@ -408,10 +450,31 @@ ipcMain.handle('save-app-state', (event, state: AppState) => {
   if (context) {
     return windowManager.saveWindowState(context.id, state);
   }
-  return saveAppState(state);
+  return false;
 });
 
-ipcMain.handle('exit-window-fullscreen', (event) => {
+function saveWorkspaceUpdate(event: Pick<Electron.IpcMainInvokeEvent, 'sender'>, update: WorkspaceUpdate): Promise<boolean> | false {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const context = window && windowManager.getWindowByBrowserWindow(window);
+  if (!context || typeof update?.activeWorkspaceId !== 'string' || !Array.isArray(update.workspaces) ||
+      update.workspaces.length > 2 || !update.workspaces.every(w =>
+        typeof w?.id === 'string' && typeof w.name === 'string' && w.layout && Array.isArray(w.tiles))) return false;
+  const workspaces = new Map(context.appState.workspaces.map(workspace => [workspace.id, workspace]));
+  for (const workspace of update.workspaces) workspaces.set(workspace.id, workspace);
+  return windowManager.saveWindowState(context.id, {
+    ...context.appState, workspaces: [...workspaces.values()], activeWorkspaceId: update.activeWorkspaceId,
+  });
+}
+
+handleUI('save-workspaces', saveWorkspaceUpdate);
+
+// On unload the renderer waits only for the main process to accept the final
+// snapshot. The disk write stays asynchronous and will-quit drains the queue.
+ipcMain.on('flush-workspaces', (event, update: WorkspaceUpdate) => {
+  event.returnValue = trusted(event, ['workspace']) && saveWorkspaceUpdate(event, update) !== false;
+});
+
+handleUI('exit-window-fullscreen', (event) => {
   const webContents = event.sender;
   const browserWindow = BrowserWindow.fromWebContents(webContents);
   if (browserWindow && !browserWindow.isDestroyed() && browserWindow.isFullScreen()) {
@@ -420,7 +483,7 @@ ipcMain.handle('exit-window-fullscreen', (event) => {
 });
 
 // Overlay update handler - receives tile states from main renderer, forwards to overlay
-ipcMain.handle(IPC_CHANNELS.OVERLAY_UPDATE_TILES, (event, payload: OverlayUpdatePayload) => {
+handleUI(IPC_CHANNELS.OVERLAY_UPDATE_TILES, (event, payload: OverlayUpdatePayload) => {
   const webContents = event.sender;
   const browserWindow = BrowserWindow.fromWebContents(webContents);
   if (!browserWindow) return;
@@ -432,12 +495,51 @@ ipcMain.handle(IPC_CHANNELS.OVERLAY_UPDATE_TILES, (event, payload: OverlayUpdate
 });
 
 // Extension registration control - pause during workspace switches to prevent listener leaks
-ipcMain.handle(IPC_CHANNELS.EXTENSION_PAUSE_REGISTRATION, () => {
+handleUI(IPC_CHANNELS.EXTENSION_PAUSE_REGISTRATION, () => {
   extensionManager.pauseRegistration();
 });
 
-ipcMain.handle(IPC_CHANNELS.EXTENSION_RESUME_REGISTRATION, async () => {
+handleUI(IPC_CHANNELS.EXTENSION_RESUME_REGISTRATION, async () => {
   await extensionManager.resumeRegistration();
+});
+
+// Profile management handlers
+handleUI(IPC_CHANNELS.PROFILE_LIST, () => {
+  return profileManager.getAllProfiles();
+}, ['workspace', 'selector']);
+
+handleUI(IPC_CHANNELS.PROFILE_GET, (_event, profileId: string) => {
+  return profileManager.getProfile(profileId);
+});
+
+handleUI(IPC_CHANNELS.PROFILE_GET_DEFAULT, () => {
+  return profileManager.getDefaultProfile();
+}, ['workspace', 'selector']);
+
+handleUI(IPC_CHANNELS.PROFILE_CREATE, (_event, name: string, color?: string) => {
+  return profileManager.createProfile(name, color);
+}, ['workspace', 'selector']);
+
+handleUI(IPC_CHANNELS.PROFILE_UPDATE, (_event, profileId: string, updates: Partial<Pick<Profile, 'name' | 'color'>>) => {
+  return profileManager.updateProfile(profileId, updates);
+});
+
+handleUI(IPC_CHANNELS.PROFILE_DELETE, (_event, profileId: string) => {
+  return profileManager.deleteProfile(profileId);
+});
+
+handleUI(IPC_CHANNELS.PROFILE_SET_DEFAULT, (_event, profileId: string) => {
+  return profileManager.setDefaultProfile(profileId);
+});
+
+// Get current window's profile
+handleUI(IPC_CHANNELS.GET_WINDOW_PROFILE, (event) => {
+  const webContents = event.sender;
+  const browserWindow = BrowserWindow.fromWebContents(webContents);
+  if (!browserWindow) return null;
+  const context = windowManager.getWindowByBrowserWindow(browserWindow);
+  if (!context) return null;
+  return profileManager.getProfile(context.profileId);
 });
 
 /**
@@ -487,6 +589,9 @@ void app.whenReady().then(async () => {
   // Setup menu first (shared across all windows)
   setupMenu();
 
+  // Setup profile selector IPC handlers
+  setupProfileSelectorIPC();
+
   // Register tile IPC handlers
   registerTileIpcHandlers();
 
@@ -525,6 +630,14 @@ void app.whenReady().then(async () => {
       windowManager.createWindow();
     }
   });
+});
+
+app.on('will-quit', event => {
+  const writes = pendingStateWrites();
+  if (writes) {
+    event.preventDefault();
+    void writes.then(() => app.quit());
+  }
 });
 
 app.on('window-all-closed', () => {

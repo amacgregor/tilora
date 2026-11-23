@@ -1,0 +1,151 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { registerHooks } = require('node:module');
+const { pathToFileURL } = require('node:url');
+
+// Node's TypeScript loader needs the same aliases and extension resolution as Webpack.
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier.endsWith('.css')) return { shortCircuit: true, url: 'data:text/javascript,export {}' };
+    if (specifier.startsWith('@shared/')) {
+      return { shortCircuit: true, url: pathToFileURL(path.resolve(__dirname, '../src/shared', specifier.slice(8) + '.ts')).href };
+    }
+    if (context.parentURL?.endsWith('.ts') && specifier.startsWith('.') && !path.extname(specifier)) {
+      return next(specifier + '.ts', context);
+    }
+    return next(specifier, context);
+  },
+  load(url, context, next) {
+    return next(url, url.endsWith('.ts') ? { ...context, format: 'module-typescript' } : context);
+  },
+});
+const { TileManager } = require('../src/renderer/layout/tile-manager.ts');
+const { createDefaultWorkspace } = require('../src/shared/workspace.ts');
+
+function fixture() {
+  let width = 800;
+  let serial = 0;
+  const captures = [];
+  const focusRequests = [];
+  const nodes = new Set();
+  const events = {};
+  const created = [];
+  const destroyed = [];
+  const moved = [];
+  const noop = () => {};
+  const tiles = new Proxy({
+    async create(url) { created.push(url); return { success: true, tileId: 'view-' + ++serial }; },
+    async destroy(id) { destroyed.push(id); },
+    async setBounds(updates) { moved.push(...updates); },
+    async focus(id) { focusRequests.push(id); },
+    capture() { return new Promise(resolve => captures.push(resolve)); },
+  }, { get(target, key) { return target[key] ?? (fn => { events[key] = fn; return noop; }); } });
+  global.window = { addEventListener: noop, removeEventListener: noop,
+    tilora: { tiles, onOpenInNewTile: noop, overlay: { enabled: false, onToggleMute: noop } } };
+  global.document = { createElement() { const node = { style: {}, dataset: {}, appendChild: noop,
+    addEventListener: noop, remove: () => nodes.delete(node) }; return node; } };
+  const container = { getBoundingClientRect: () => ({ width, height: 600 }), appendChild(node) { nodes.add(node); } };
+  const manager = new TileManager(container);
+  return { manager, events, focusRequests, created, destroyed, captures, moved, nodes, resize(w) { width = w; } };
+}
+
+function workspace() {
+  const w = createDefaultWorkspace('Two tiles');
+  w.layout = { id: 'split', type: 'split', direction: 'vertical', ratio: 0.5,
+    first: w.layout, second: { id: 'second', type: 'leaf', tileId: 'second' } };
+  w.tiles.push({ id: 'second', url: 'https://second.example', title: 'Second' });
+  return w;
+}
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('focused tile reports its committed URL using its stable layout ID', async () => {
+  const f = fixture(), w = workspace();
+  await f.manager.restore(w);
+  const proxy = f.manager.getFocusedTile();
+  assert.equal(proxy.id, w.focusedTileId);
+  assert.equal(f.manager.getCurrentUrl(), '');
+  f.events.onNavigationState({ tileId: proxy.viewId, url: 'https://new.example', title: 'New', isLoading: false });
+  assert.equal(f.manager.getCurrentUrl(), 'https://new.example');
+  const before = f.moved.length;
+  f.manager.updateLayout();
+  assert.equal(f.moved.length, before);
+});
+
+test('repeated small layouts capture once and clean up the single placeholder', async () => {
+  const f = fixture();
+  await f.manager.restore(workspace());
+  f.resize(300);
+  for (let i = 0; i < 10; i++) f.manager.updateLayout();
+  assert.equal(f.captures.length, 1);
+  f.captures[0]({ dataUrl: '' });
+  await tick();
+  assert.equal(f.destroyed.length, 1);
+  assert.equal(f.manager.isTileSleeping('second'), true);
+  assert.equal([...f.nodes].filter(node => node.className === 'sleeping-tile').length, 1);
+  await f.manager.restore(createDefaultWorkspace('Next'));
+  assert.equal([...f.nodes].filter(node => node.className === 'sleeping-tile').length, 0);
+});
+
+test('a completed screenshot cannot discard a tile that grew or switched workspaces', async () => {
+  const f = fixture();
+  await f.manager.restore(workspace());
+  f.resize(300); f.manager.updateLayout();
+  f.resize(800); f.manager.updateLayout();
+  f.captures[0]({ dataUrl: '' });
+  await tick();
+  assert.equal(f.destroyed.length, 0);
+  f.resize(300); f.manager.updateLayout();
+  await f.manager.restore(createDefaultWorkspace('Next'));
+  f.captures[1]({ dataUrl: '' });
+  await tick();
+  assert.equal(f.manager.isTileSleeping('second'), false);
+});
+
+test('restore starts the focused page and leaves undersized tiles asleep', async () => {
+  const f = fixture(), w = workspace();
+  f.resize(300);
+  await f.manager.restore(w);
+  assert.deepEqual(f.created, [w.tiles[0].url]);
+  assert.equal(f.captures.length, 0);
+  assert.equal(f.manager.isTileSleeping('second'), true);
+  assert.deepEqual(f.manager.serialize(w.id, w.name).tiles.map(tile => tile.url), w.tiles.map(tile => tile.url));
+});
+
+test('rapid workspace switches persist complete snapshots under their original IDs', async () => {
+  const f = fixture();
+  document.addEventListener = () => {};
+  const { TiloraApp } = require('../src/renderer/index.ts');
+  const first = createDefaultWorkspace('A'), second = createDefaultWorkspace('B');
+  first.tiles[0].url = 'https://first.example';
+  second.tiles[0].url = 'https://second.example';
+  await f.manager.restore(first);
+  const persisted = new Map();
+  window.tilora.saveWorkspaces = async ({ workspaces }) => {
+    for (const w of workspaces) persisted.set(w.id, structuredClone(w));
+    return true;
+  };
+  const app = Object.assign(Object.create(TiloraApp.prototype), {
+    appState: { workspaces: [first, second], activeWorkspaceId: first.id },
+    activeWorkspaceIndex: 0, switchGeneration: 0, switching: false,
+    tileManager: f.manager, urlBar: {}, updateWorkspaceButton() {}, updateNavButtons() {}, scheduleSave() {},
+  });
+  app.switchWorkspace(1);
+  app.switchWorkspace(0);
+  await tick();
+  assert.equal(persisted.get(first.id).tiles[0].url, first.tiles[0].url);
+  assert.equal(persisted.get(second.id).tiles[0].url, second.tiles[0].url);
+  assert.equal(app.switching, false);
+  assert.equal(f.manager.serialize(first.id, first.name).tiles[0].url, first.tiles[0].url);
+});
+
+test('native focus updates selection once without sending another native focus request', async () => {
+  const f = fixture(), w = workspace();
+  await f.manager.restore(w);
+  assert.deepEqual(f.focusRequests, ['view-1']);
+  f.events.onFocused({ tileId: 'view-2' });
+  assert.equal(f.manager.getFocusedTile().id, 'second');
+  assert.deepEqual(f.focusRequests, ['view-1']);
+  f.manager.focusTile(w.focusedTileId);
+  assert.deepEqual(f.focusRequests, ['view-1', 'view-1']);
+});

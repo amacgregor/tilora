@@ -1,3 +1,5 @@
+import { observeTileMedia } from './media-diagnostics';
+import { configureSitePermissions } from './site-permissions';
 /**
  * TileViewManager - Manages WebContentsView instances for tiles
  *
@@ -6,8 +8,8 @@
  */
 
 import { WebContentsView, BrowserWindow, session } from 'electron';
-import { v4 as uuidv4 } from 'uuid';
-import * as path from 'path';
+import { join } from 'node:path';
+import { Module } from 'node:module';
 import type {
   Bounds,
   NavigationStateUpdate,
@@ -16,7 +18,9 @@ import type {
   FaviconUpdate,
 } from '@shared/tile-ipc';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
-import { DEFAULT_PREFERENCES, WINDOW_CONFIG } from '@shared/constants';
+import { DEFAULT_PREFERENCES, TILE_LIFECYCLE, WINDOW_CONFIG } from '@shared/constants';
+import { getProfilePartition } from '@shared/profile';
+import { DEFAULT_PROFILE_ID } from '@shared/workspace';
 
 // Extension registration callback type
 type ExtensionCallback = {
@@ -41,12 +45,12 @@ interface ManagedTileView {
 }
 
 // Check if we're on Linux - need injected CSS indicators instead of overlay
-const isLinux = process.platform === 'linux';
+function allowedTileUrl(url: string): boolean {
+  const parsed = URL.parse(url);
+  return parsed?.protocol === 'https:' || parsed?.protocol === 'http:' || url === 'about:blank';
+}
 
-/**
- * Session partition for extension support
- */
-const EXTENSION_PARTITION = 'persist:tilora';
+const isLinux = process.platform === 'linux';
 
 /**
  * Manages WebContentsView instances for all windows
@@ -56,12 +60,48 @@ export class TileViewManager {
   private windowViews: Map<string, Set<string>> = new Map(); // windowId -> tileIds
   private lastFocusedId: Map<string, string> = new Map(); // windowId -> tileId
   private extensionCallbacks: ExtensionCallback = {};
+  private extensionPreload: string | undefined;
+
+  // Window to profile mapping for per-profile sessions
+  private windowProfiles: Map<string, string> = new Map(); // windowId -> profileId
 
   /**
-   * Get or create the extension-enabled session
+   * Set the profile for a window
+   */
+  setWindowProfile(windowId: string, profileId: string): void {
+    this.windowProfiles.set(windowId, profileId);
+    console.log(`[TileViewManager] Window ${windowId} using profile: ${profileId}`);
+  }
+
+  ownsView(windowId: string | null, tileId: string): boolean {
+    return !!windowId && this.views.get(tileId)?.windowId === windowId;
+  }
+
+  getWindowProfile(windowId: string): string {
+    return this.windowProfiles.get(windowId) || DEFAULT_PROFILE_ID;
+  }
+
+  /**
+   * Get session for a specific window (based on its profile)
+   */
+  getSessionForWindow(windowId: string): Electron.Session {
+    const profileId = this.getWindowProfile(windowId);
+    const partition = getProfilePartition(profileId);
+    const profileSession = session.fromPartition(partition);
+    configureSitePermissions(profileSession, contents => {
+      const id = this.findTileByWebContents(contents);
+      const tile = id && this.views.get(id);
+      return tile ? this.getWindow(tile.windowId) : null;
+    }, join(__dirname, 'tile-preload.js'));
+    return profileSession;
+  }
+
+  /**
+   * Get session (legacy - uses default profile)
+   * @deprecated Use getSessionForWindow instead
    */
   getSession(): Electron.Session {
-    return session.fromPartition(EXTENSION_PARTITION);
+    return session.fromPartition(getProfilePartition(DEFAULT_PROFILE_ID));
   }
 
   /**
@@ -73,26 +113,18 @@ export class TileViewManager {
       throw new Error(`Window not found: ${windowId}`);
     }
 
-    const id = uuidv4();
-    const initialUrl = url || DEFAULT_PREFERENCES.defaultUrl;
+    const id = crypto.randomUUID();
+    const initialUrl = url && allowedTileUrl(url) ? url : (url ? 'about:blank' : DEFAULT_PREFERENCES.defaultUrl);
 
-    // Get the extension preload script path (must be absolute)
-    let extensionPreload: string | undefined;
-    try {
-      const preloadPath = require.resolve('electron-chrome-extensions/preload');
-      extensionPreload = path.isAbsolute(preloadPath) ? preloadPath : path.resolve(preloadPath);
-    } catch {
-      console.warn('[TileViewManager] Could not resolve extension preload script');
-    }
-
-    // Create WebContentsView with extension-enabled session
+    // Create WebContentsView with profile-specific session
     const view = new WebContentsView({
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
         sandbox: true,
-        session: this.getSession(),
-        preload: extensionPreload,
+        focusOnNavigation: false,
+        session: this.getSessionForWindow(windowId),
+        preload: this.extensionPreload,
       },
     });
 
@@ -125,9 +157,10 @@ export class TileViewManager {
 
     // Setup event listeners
     this.setupViewEvents(managedView);
+    observeTileMedia(id, view.webContents);
 
     // Load the URL
-    void view.webContents.loadURL(initialUrl);
+    void view.webContents.loadURL(initialUrl).catch(() => {});
 
     // Notify renderer
     window.webContents.send(IPC_CHANNELS.TILE_VIEW_CREATED, { tileId: id, success: true });
@@ -182,6 +215,7 @@ export class TileViewManager {
     }
     this.windowViews.delete(windowId);
     this.lastFocusedId.delete(windowId);
+    this.windowProfiles.delete(windowId);
   }
 
   /**
@@ -228,7 +262,9 @@ export class TileViewManager {
       }
     }
 
-    void managedView.view.webContents.loadURL(finalUrl);
+    if (!allowedTileUrl(finalUrl)) return false;
+    this.focus(id);
+    void managedView.view.webContents.loadURL(finalUrl).catch(() => {});
     return true;
   }
 
@@ -239,8 +275,8 @@ export class TileViewManager {
     const managedView = this.views.get(id);
     if (!managedView) return false;
 
-    if (managedView.view.webContents.canGoBack()) {
-      managedView.view.webContents.goBack();
+    if (managedView.view.webContents.navigationHistory.canGoBack()) {
+      managedView.view.webContents.navigationHistory.goBack();
       return true;
     }
     return false;
@@ -253,8 +289,8 @@ export class TileViewManager {
     const managedView = this.views.get(id);
     if (!managedView) return false;
 
-    if (managedView.view.webContents.canGoForward()) {
-      managedView.view.webContents.goForward();
+    if (managedView.view.webContents.navigationHistory.canGoForward()) {
+      managedView.view.webContents.navigationHistory.goForward();
       return true;
     }
     return false;
@@ -311,32 +347,26 @@ export class TileViewManager {
     const window = this.getWindow(managedView.windowId);
     if (!window || window.isDestroyed()) return false;
 
-    // Get previously focused tile to unfocus it
-    const prevFocusedId = this.lastFocusedId.get(managedView.windowId);
+    if (this.lastFocusedId.get(managedView.windowId) === id && managedView.view.webContents.isFocused()) return true;
 
-    // Bring to front by reordering child views
-    window.contentView.removeChildView(managedView.view);
+    // Adding an existing child raises it without detaching the focused view.
     window.contentView.addChildView(managedView.view);
-
-    // Focus the webContents
     managedView.view.webContents.focus();
-
-    // Track as last focused
-    this.lastFocusedId.set(managedView.windowId, id);
-
-    // Update focus indicators (Linux only)
-    if (prevFocusedId && prevFocusedId !== id) {
-      void this.updateFocusIndicator(prevFocusedId, false);
-    }
-    void this.updateFocusIndicator(id, true);
-
-    // Notify renderer
-    window.webContents.send(IPC_CHANNELS.TILE_VIEW_FOCUSED, { tileId: id });
-
-    // Notify extension system
-    this.extensionCallbacks.onTileFocused?.(id);
-
+    this.recordFocus(managedView);
     return true;
+  }
+
+  private recordFocus({ id, windowId }: ManagedTileView): void {
+    const previous = this.lastFocusedId.get(windowId);
+    if (previous === id) return;
+    this.lastFocusedId.set(windowId, id);
+    if (previous) void this.updateFocusIndicator(previous, false);
+    void this.updateFocusIndicator(id, true);
+    const window = this.getWindow(windowId);
+    if (window && !window.isDestroyed()) {
+      window.webContents.send(IPC_CHANNELS.TILE_VIEW_FOCUSED, { tileId: id });
+    }
+    this.extensionCallbacks.onTileFocused?.(id);
   }
 
   /**
@@ -348,7 +378,15 @@ export class TileViewManager {
 
     try {
       const image = await managedView.view.webContents.capturePage();
-      return image.toDataURL();
+      if (image.isEmpty()) return '';
+
+      const { width, height } = image.getSize();
+      const max = TILE_LIFECYCLE.snapshotMaxWidth;
+      const thumbnail = Math.max(width, height) > max
+        ? image.resize(width >= height ? { width: max } : { height: max })
+        : image;
+      const jpeg = thumbnail.toJPEG(TILE_LIFECYCLE.snapshotQuality);
+      return `data:image/jpeg;base64,${jpeg.toString('base64')}`;
     } catch {
       return '';
     }
@@ -366,8 +404,8 @@ export class TileViewManager {
       tileId: id,
       url: webContents.getURL(),
       title: webContents.getTitle(),
-      canGoBack: webContents.canGoBack(),
-      canGoForward: webContents.canGoForward(),
+      canGoBack: webContents.navigationHistory.canGoBack(),
+      canGoForward: webContents.navigationHistory.canGoForward(),
       isLoading: webContents.isLoading(),
     };
   }
@@ -421,6 +459,13 @@ export class TileViewManager {
     const { id, view, windowId } = managedView;
     const webContents = view.webContents;
 
+    webContents.on('will-navigate', (event) => {
+      if (!allowedTileUrl(event.url)) event.preventDefault();
+    });
+    webContents.on('will-redirect', (event) => {
+      if (event.isMainFrame && !allowedTileUrl(event.url)) event.preventDefault();
+    });
+
     // Navigation events
     webContents.on('did-start-loading', () => {
       managedView.isLoading = true;
@@ -437,13 +482,14 @@ export class TileViewManager {
       this.emitNavigationState(managedView);
     });
 
-    webContents.on('did-navigate-in-page', (_event, url) => {
+    webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+      if (!isMainFrame) return;
       managedView.url = url;
       this.emitNavigationState(managedView);
     });
 
-    webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
-      if (errorCode === -3) return; // Ignore aborted loads
+    webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame || errorCode === -3) return; // Ignore aborted loads
 
       const window = this.getWindow(windowId);
       if (window && !window.isDestroyed()) {
@@ -492,53 +538,24 @@ export class TileViewManager {
     });
 
     // Focus detection - track when this view gets focused
-    const notifyFocus = (): void => {
-      const prevFocusedId = this.lastFocusedId.get(windowId);
-      if (prevFocusedId !== id) {
-        // Update focus indicators (Linux only)
-        if (prevFocusedId) {
-          void this.updateFocusIndicator(prevFocusedId, false);
-        }
-        void this.updateFocusIndicator(id, true);
-
-        this.lastFocusedId.set(windowId, id);
-        const window = this.getWindow(windowId);
-        if (window && !window.isDestroyed()) {
-          window.webContents.send(IPC_CHANNELS.TILE_VIEW_FOCUSED, { tileId: id });
-        }
-
-        // Notify extension system
-        this.extensionCallbacks.onTileFocused?.(id);
-      }
-    };
+    const notifyFocus = (): void => this.recordFocus(managedView);
 
     webContents.on('focus', notifyFocus);
 
-    // Track modifier state from mouse events via injected script
-    let lastClickModifiers = { alt: false, shift: false, ctrl: false };
-
-    // Listen for modifier info from injected script
-    webContents.on('console-message', (_event, _level, message) => {
-      if (message.startsWith('__tilora_click_modifiers:')) {
-        try {
-          const json = message.replace('__tilora_click_modifiers:', '');
-          lastClickModifiers = JSON.parse(json);
-        } catch {
-          // Ignore parse errors
-        }
+    let altClick = false;
+    webContents.on('before-mouse-event', (_event, input) => {
+      if (input.type === 'mouseDown') {
+        notifyFocus();
+        altClick = input.modifiers?.includes('alt') ?? false;
       }
     });
-
-    // Also detect focus via input events (more reliable for clicks)
     webContents.on('before-input-event', (_event, input) => {
-      // Any mouse click or key press in this view means it's focused
-      if (input.type === 'mouseDown' || input.type === 'keyDown') {
-        notifyFocus();
-      }
+      if (input.type === 'keyDown') notifyFocus();
     });
 
     // Handle new window requests (middle-click, target="_blank", etc.)
     webContents.setWindowOpenHandler(({ url, disposition }) => {
+      if (!allowedTileUrl(url)) return { action: 'deny' };
       // Middle-click or ctrl+click opens in new tile
       if (disposition === 'foreground-tab' || disposition === 'background-tab') {
         // Tell renderer to create a new tile (it manages the layout)
@@ -547,14 +564,14 @@ export class TileViewManager {
           window.webContents.send('open-in-new-tile', {
             url,
             focusNew: disposition === 'foreground-tab',
-            splitHorizontal: lastClickModifiers.alt,
+            splitHorizontal: altClick,
           });
         }
         // Reset modifiers after use
-        lastClickModifiers = { alt: false, shift: false, ctrl: false };
+        altClick = false;
       } else {
         // Regular click on target="_blank" - open in same tile
-        void webContents.loadURL(url);
+        void webContents.loadURL(url).catch(() => {});
       }
       return { action: 'deny' };
     });
@@ -606,14 +623,16 @@ export class TileViewManager {
       }
     });
 
-    // Inject scripts on dom-ready
-    webContents.on('dom-ready', () => {
-      this.injectFullscreenOverride(webContents);
-      this.injectMiddleClickModifierCapture(webContents);
-    });
-
-    // Setup audio toggle listener for Linux injected indicators
-    this.setupAudioToggleListener(managedView);
+    if (isLinux) {
+      webContents.ipc.on(IPC_CHANNELS.TILE_VIEW_INDICATOR_CLICK, event => {
+        if (event.senderFrame === webContents.mainFrame && managedView.isAudioPlaying) {
+          this.setMuted(id, !managedView.isMuted);
+        }
+      });
+      webContents.on('dom-ready', () => {
+        if (this.lastFocusedId.get(windowId) === id) void this.updateFocusIndicator(id, true);
+      });
+    }
   }
 
   /**
@@ -639,65 +658,9 @@ export class TileViewManager {
     const update: AudioStateUpdate = {
       tileId: managedView.id,
       isPlaying: managedView.isAudioPlaying,
+      isMuted: managedView.isMuted,
     };
     window.webContents.send(IPC_CHANNELS.TILE_VIEW_AUDIO_STATE, update);
-  }
-
-  /**
-   * Inject fullscreen override script
-   */
-  private injectFullscreenOverride(webContents: Electron.WebContents): void {
-    const script = `
-      (function() {
-        if (window.__tiloraFullscreenOverride) return;
-        window.__tiloraFullscreenOverride = true;
-
-        const originalRequestFullscreen = Element.prototype.requestFullscreen;
-        Element.prototype.requestFullscreen = function() {
-          console.log('[Tilora] Fullscreen request intercepted');
-          // Allow the request but it will be blocked by main process
-          return originalRequestFullscreen.apply(this, arguments);
-        };
-      })();
-    `;
-    webContents.executeJavaScript(script).catch(() => {});
-  }
-
-  /**
-   * Inject script to capture middle-click modifier keys
-   * Sends modifier state via console.log which main process captures
-   */
-  private injectMiddleClickModifierCapture(webContents: Electron.WebContents): void {
-    const script = `
-      (function() {
-        if (window.__tiloraMiddleClickCapture) return;
-        window.__tiloraMiddleClickCapture = true;
-
-        // Capture auxclick (middle-click) to get modifier state
-        document.addEventListener('auxclick', function(e) {
-          if (e.button === 1) {
-            // Middle-click detected - log modifiers for main process to capture
-            console.log('__tilora_click_modifiers:' + JSON.stringify({
-              alt: e.altKey,
-              shift: e.shiftKey,
-              ctrl: e.ctrlKey || e.metaKey
-            }));
-          }
-        }, true);
-
-        // Also capture on mousedown for earlier detection
-        document.addEventListener('mousedown', function(e) {
-          if (e.button === 1) {
-            console.log('__tilora_click_modifiers:' + JSON.stringify({
-              alt: e.altKey,
-              shift: e.shiftKey,
-              ctrl: e.ctrlKey || e.metaKey
-            }));
-          }
-        }, true);
-      })();
-    `;
-    webContents.executeJavaScript(script).catch(() => {});
   }
 
   /**
@@ -714,6 +677,14 @@ export class TileViewManager {
    */
   setExtensionCallbacks(callbacks: ExtensionCallback): void {
     this.extensionCallbacks = callbacks;
+    this.extensionPreload = undefined;
+    if (!callbacks.onTileCreated) return;
+
+    try {
+      this.extensionPreload = Module.createRequire(__filename).resolve('electron-chrome-extensions/preload');
+    } catch {
+      console.warn('[TileViewManager] Could not resolve extension preload script');
+    }
   }
 
   private getWindow(windowId: string): BrowserWindow | null {
@@ -758,7 +729,7 @@ export class TileViewManager {
             left: 0;
             right: 0;
             bottom: 0;
-            border: 3px solid #0078d4;
+            border: 1px solid #0078d4;
             pointer-events: none;
             z-index: 2147483647;
             box-sizing: border-box;
@@ -768,7 +739,7 @@ export class TileViewManager {
     `;
 
     try {
-      await webContents.executeJavaScript(script);
+      await webContents.executeJavaScriptInIsolatedWorld(1001, [{ code: script }]);
     } catch {
       // Ignore errors
     }
@@ -803,7 +774,6 @@ export class TileViewManager {
           indicator.style.cssText = 'position:fixed;top:8px;right:8px;background:rgba(0,0,0,0.85);border-radius:6px;padding:8px 14px;cursor:pointer;font-family:system-ui,sans-serif;font-size:13px;font-weight:500;color:white;z-index:2147483647;user-select:none;box-shadow:0 2px 8px rgba(0,0,0,0.3);';
           indicator.onmouseenter = function() { this.style.background = 'rgba(0,0,0,0.95)'; };
           indicator.onmouseleave = function() { this.style.background = 'rgba(0,0,0,0.85)'; };
-          indicator.onclick = function() { console.log('__tilora_toggle_mute__'); };
           document.body.appendChild(indicator);
         }
 
@@ -812,38 +782,13 @@ export class TileViewManager {
     `;
 
     try {
-      await webContents.executeJavaScript(script);
+      await webContents.executeJavaScriptInIsolatedWorld(1001, [{ code: script }]);
     } catch {
       // Ignore errors
     }
   }
 
-  /**
-   * Setup console message listener for audio toggle (Linux audio indicator)
-   */
-  private setupAudioToggleListener(managedView: ManagedTileView): void {
-    if (!isLinux) return;
 
-    const { id, view, windowId } = managedView;
-    const webContents = view.webContents;
-
-    webContents.on('console-message', (_event, _level, message) => {
-      if (message === '__tilora_toggle_mute__') {
-        // Toggle mute state
-        const newMuted = !managedView.isMuted;
-        this.setMuted(id, newMuted);
-
-        // Update indicator
-        void this.updateAudioIndicator(id, managedView.isAudioPlaying, newMuted);
-
-        // Notify main window
-        const window = this.getWindow(windowId);
-        if (window && !window.isDestroyed()) {
-          window.webContents.send(IPC_CHANNELS.OVERLAY_TOGGLE_MUTE, id);
-        }
-      }
-    });
-  }
 }
 
 // Singleton instance

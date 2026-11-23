@@ -5,10 +5,10 @@
   "main": "dist/main/index.js",
   "scripts": {
     "start": "npm run build && electron .",
-    "dev": "concurrently \"npm run watch:main\" \"npm run watch:renderer\" \"wait-on dist/main/index.js && electron .\"",
+    "dev": "concurrently --kill-others \"npm run watch:main\" \"npm run watch:renderer\" \"wait-on dist/main/index.js && electron .\"",
     "build": "npm run build:main && npm run build:renderer",
-    "build:main": "webpack --config webpack.main.config.js",
-    "build:renderer": "webpack --config webpack.renderer.config.js",
+    "build:main": "webpack --config webpack.main.config.js --mode production",
+    "build:renderer": "webpack --config webpack.renderer.config.js --mode production",
     "watch:main": "webpack --config webpack.main.config.js --watch",
     "watch:renderer": "webpack --config webpack.renderer.config.js --watch",
     "lint": "eslint src --ext .ts,.tsx",
@@ -18,7 +18,11 @@
     "package": "npm run build && electron-builder",
     "package:win": "npm run build && electron-builder --win",
     "package:linux": "npm run build && electron-builder --linux",
-    "package:mac": "npm run build && electron-builder --mac"
+    "package:mac": "npm run build && electron-builder --mac",
+    "setup:sandbox": "node scripts/setup-sandbox.cjs",
+    "test": "node --test tests/*.test.cjs",
+    "prestart": "npm run setup:sandbox",
+    "predev": "npm run setup:sandbox"
   },
   "keywords": [
     "browser",
@@ -29,29 +33,33 @@
   "author": "",
   "license": "MIT",
   "devDependencies": {
-    "@types/adm-zip": "^0.5.7",
-    "@types/node": "^20.10.0",
-    "@types/uuid": "^9.0.8",
-    "@typescript-eslint/eslint-plugin": "^6.13.0",
-    "@typescript-eslint/parser": "^6.13.0",
-    "concurrently": "^8.2.2",
-    "css-loader": "^6.8.1",
-    "electron": "^39.2.7",
-    "electron-builder": "^24.9.1",
-    "eslint": "^8.55.0",
-    "eslint-config-prettier": "^9.1.0",
-    "html-webpack-plugin": "^5.5.4",
-    "prettier": "^3.1.0",
-    "style-loader": "^3.3.3",
-    "ts-loader": "^9.5.1",
-    "typescript": "^5.3.2",
-    "wait-on": "^7.2.0",
-    "webpack": "^5.89.0",
-    "webpack-cli": "^5.1.4"
+    "@types/adm-zip": "^0.5.8",
+    "@types/node": "^24.0.0",
+    "@eslint/js": "^10.0.0",
+    "typescript-eslint": "^8.73.0",
+    "concurrently": "^10.0.7",
+    "css-loader": "^7.1.5",
+    "electron": "45.4.1",
+    "electron-builder": "^26.18.0",
+    "eslint": "^10.15.0",
+    "eslint-config-prettier": "^10.1.8",
+    "html-webpack-plugin": "^5.6.8",
+    "prettier": "^3.10.1",
+    "style-loader": "^4.0.0",
+    "ts-loader": "^9.6.2",
+    "typescript": "~6.0.3",
+    "wait-on": "^9.5.1",
+    "webpack": "^5.113.0",
+    "webpack-cli": "^7.3.1"
   },
   "dependencies": {
-    "adm-zip": "^0.5.16",
-    "electron-chrome-extensions": "^4.9.0",
-    "uuid": "^9.0.1"
+    "adm-zip": "^0.6.1",
+    "electron-chrome-extensions": "^4.10.0"
+  },
+  "overrides": {
+    "minimatch@>=7 <11.0.1": "11.0.9"
+  },
+  "engines": {
+    "node": ">=22.18.0"
   }
 }

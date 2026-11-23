@@ -14,6 +14,8 @@ import type { Bounds } from '@shared/tile-ipc';
 export interface TileProxy {
   /** Unique tile identifier */
   id: string;
+  viewId: string;
+  committedUrl: string;
 
   /** Current URL */
   url: string;
@@ -55,9 +57,11 @@ export interface TileProxy {
 /**
  * Create a new TileProxy with default values
  */
-export function createTileProxy(id: string, url: string): TileProxy {
+export function createTileProxy(id: string, url: string, viewId: string): TileProxy {
   return {
     id,
+    viewId,
+    committedUrl: '',
     url,
     title: 'New Tab',
     bounds: { x: 0, y: 0, width: 0, height: 0 },
@@ -77,7 +81,6 @@ export interface SleepingTile {
   id: string;
   url: string;
   title: string;
-  snapshot: string; // Data URL of captured image
   isMuted: boolean;
   element: HTMLElement; // Placeholder DOM element
 }

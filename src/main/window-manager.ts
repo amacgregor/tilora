@@ -1,3 +1,4 @@
+import { registerPage } from './trusted-ui';
 /**
  * WindowManager - Manages multiple application windows
  * Each window has its own isolated set of workspaces
@@ -13,15 +14,18 @@ import {
   deleteWindowState,
   getAllWindowIds,
 } from './persistence';
-import { generateWindowId, AppState, WindowGeometry } from '@shared/workspace';
+import { generateWindowId, AppState, WindowGeometry, DEFAULT_PROFILE_ID } from '@shared/workspace';
 import { overlayManager } from './overlay-manager';
 import type { OverlayUpdatePayload } from '@shared/overlay-types';
+import { tileViewManager } from './tile-view-manager';
+import { profileManager } from './profile-manager';
 
 /**
  * Context for a managed window
  */
 export interface WindowContext {
   id: string;
+  profileId: string;
   window: BrowserWindow;
   appState: AppState;
 }
@@ -44,11 +48,26 @@ export class WindowManager {
   /**
    * Create a new window
    * @param windowId Optional ID for the window (for restoring existing windows)
+   * @param profileId Optional profile ID for the window's session
    * @returns The created window context
    */
-  createWindow(windowId?: string): WindowContext {
+  createWindow(windowId?: string, profileId?: string): WindowContext {
     const id = windowId || generateWindowId();
     const appState = loadAppState(id);
+
+    // New windows use the configured default; restored windows keep their saved profile.
+    const resolvedProfileId = profileId || (
+      windowId ? appState.profileId : profileManager.getDefaultProfile().id
+    );
+
+    // Ensure profile exists
+    const profile = profileManager.ensureProfile(resolvedProfileId);
+
+    // Update appState with resolved profileId if different
+    if (appState.profileId !== profile.id) {
+      appState.profileId = profile.id;
+      void saveAppState(appState);
+    }
 
     // Determine window geometry
     const geometry = this.getValidGeometry(appState.geometry);
@@ -66,7 +85,7 @@ export class WindowManager {
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
-        webviewTag: true,
+        sandbox: true,
         preload: path.join(__dirname, 'preload.js'),
       },
     });
@@ -79,6 +98,15 @@ export class WindowManager {
     // Set window ID for IPC bridge to identify
     (window as BrowserWindow & { tiloraWindowId: string }).tiloraWindowId = id;
 
+    // Set window title with profile name
+    const windowTitle = profile.id === DEFAULT_PROFILE_ID
+      ? APP_NAME
+      : `${APP_NAME} - ${profile.name}`;
+    window.setTitle(windowTitle);
+
+    // Register window's profile with tile view manager for session isolation
+    tileViewManager.setWindowProfile(id, profile.id);
+
     // Maximize if that was the saved state
     if (geometry.isMaximized) {
       window.maximize();
@@ -86,6 +114,7 @@ export class WindowManager {
 
     // Load the renderer
     const rendererPath = path.join(__dirname, '../renderer/index.html');
+    registerPage(window, 'workspace', rendererPath);
     void window.loadFile(rendererPath);
 
     // Track fullscreen state
@@ -127,6 +156,7 @@ export class WindowManager {
     // Create and store context
     const context: WindowContext = {
       id,
+      profileId: profile.id,
       window,
       appState,
     };
@@ -243,11 +273,15 @@ export class WindowManager {
   /**
    * Save app state for a window
    */
-  saveWindowState(windowId: string, state: AppState): boolean {
+  async saveWindowState(windowId: string, state: AppState): Promise<boolean> {
     const context = this.windows.get(windowId);
     if (context) {
-      context.appState = state;
-      return saveAppState(state);
+      if (!Array.isArray(state?.workspaces) || !state.workspaces.some(w => w?.id === state.activeWorkspaceId)) return false;
+      context.appState = {
+        ...context.appState, workspaces: state.workspaces, activeWorkspaceId: state.activeWorkspaceId,
+        windowId, profileId: context.profileId,
+      };
+      return saveAppState(context.appState);
     }
     return false;
   }
@@ -271,7 +305,7 @@ export class WindowManager {
     };
 
     context.appState.geometry = geometry;
-    saveAppState(context.appState);
+    void saveAppState(context.appState);
   }
 
   /**
@@ -346,6 +380,8 @@ export class WindowManager {
       clearTimeout(timer);
       this.geometrySaveTimers.delete(windowId);
     }
+
+    tileViewManager.destroyAllViewsForWindow(windowId);
 
     // Remove from tracked windows
     this.windows.delete(windowId);

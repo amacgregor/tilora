@@ -1,13 +1,13 @@
 import './styles/main.css';
 import { TileManager } from './layout/tile-manager';
-import type { AppState } from '@shared/workspace';
+import type { AppState, WorkspaceUpdate } from '@shared/workspace';
 import { createDefaultWorkspace } from '@shared/workspace';
 
 /**
  * Tilora - Tiled Workspace Browser
  */
 
-class TiloraApp {
+export class TiloraApp {
   private urlBar: HTMLInputElement;
   private btnBack: HTMLButtonElement;
   private btnForward: HTMLButtonElement;
@@ -15,11 +15,14 @@ class TiloraApp {
   private btnSplitV: HTMLButtonElement;
   private btnSplitH: HTMLButtonElement;
   private btnWorkspace: HTMLButtonElement;
+  private profileIndicator: HTMLElement;
   private tileContainer: HTMLElement;
   private tileManager: TileManager;
 
   // Workspace state
   private appState: AppState | null = null;
+  private switching = false;
+  private switchGeneration = 0;
   private activeWorkspaceIndex: number = 0;
   private saveTimeout: ReturnType<typeof setTimeout> | null = null;
   private readonly SAVE_DEBOUNCE_MS = 1000;
@@ -32,6 +35,7 @@ class TiloraApp {
     this.btnSplitV = document.getElementById('btn-split-v') as HTMLButtonElement;
     this.btnSplitH = document.getElementById('btn-split-h') as HTMLButtonElement;
     this.btnWorkspace = document.getElementById('btn-workspace') as HTMLButtonElement;
+    this.profileIndicator = document.getElementById('profile-indicator') as HTMLElement;
     this.tileContainer = document.getElementById('tile-container') as HTMLElement;
 
     // Create tile manager (will be restored from saved state)
@@ -70,14 +74,43 @@ class TiloraApp {
       // Restore active workspace
       const activeWorkspace = this.appState.workspaces[this.activeWorkspaceIndex];
       if (activeWorkspace) {
+        const generation = this.switchGeneration;
+        this.switching = true;
         await this.tileManager.restore(activeWorkspace);
+        if (generation === this.switchGeneration) this.switching = false;
         this.updateWorkspaceButton();
         this.urlBar.value = this.tileManager.getCurrentUrl();
       }
+
+      // Load and display profile
+      await this.loadProfile();
     } catch (error) {
       console.error('Failed to load app state:', error);
     }
     this.updateNavButtons();
+  }
+
+  /**
+   * Load and display the current window's profile
+   */
+  private async loadProfile(): Promise<void> {
+    try {
+      const profile = await window.tilora.getWindowProfile();
+      if (profile) {
+        // Hide indicator for default profile, show for custom profiles
+        if (profile.id === 'default') {
+          this.profileIndicator.classList.add('default');
+        } else {
+          this.profileIndicator.classList.remove('default');
+          const label = document.getElementById('profile-label');
+          if (label) label.textContent = profile.name;
+          this.profileIndicator.style.setProperty('--profile-color', profile.color);
+          this.profileIndicator.title = `Profile: ${profile.name}`;
+        }
+      }
+    } catch (error) {
+      console.error('Failed to load profile:', error);
+    }
   }
 
   /**
@@ -94,21 +127,23 @@ class TiloraApp {
    * Save current state to persistence
    */
   private async saveState(): Promise<void> {
-    if (!this.appState) return;
-
-    // Update current workspace in state
-    const currentWorkspace = this.appState.workspaces[this.activeWorkspaceIndex];
-    if (currentWorkspace) {
-      const serialized = this.tileManager.serialize(currentWorkspace.id, currentWorkspace.name);
-      serialized.createdAt = currentWorkspace.createdAt;
-      this.appState.workspaces[this.activeWorkspaceIndex] = serialized;
-    }
-
+    const update = this.currentWorkspaceUpdate();
+    if (!update) return;
     try {
-      await window.tilora.saveAppState(this.appState);
+      if (!await window.tilora.saveWorkspaces(update)) throw new Error('Workspace write failed');
     } catch (error) {
       console.error('Failed to save app state:', error);
     }
+  }
+
+  private currentWorkspaceUpdate(): WorkspaceUpdate | undefined {
+    if (!this.appState || this.switching) return;
+    const current = this.appState.workspaces[this.activeWorkspaceIndex];
+    if (!current) return;
+    const snapshot = this.tileManager.serialize(current.id, current.name);
+    snapshot.createdAt = current.createdAt;
+    this.appState.workspaces[this.activeWorkspaceIndex] = snapshot;
+    return { activeWorkspaceId: current.id, workspaces: [snapshot] };
   }
 
   /**
@@ -119,59 +154,31 @@ class TiloraApp {
     if (index < 0 || index >= this.appState.workspaces.length) return;
     if (index === this.activeWorkspaceIndex) return;
 
-    // Save current workspace state first
-    const currentWorkspace = this.appState.workspaces[this.activeWorkspaceIndex];
-    if (currentWorkspace) {
-      const serialized = this.tileManager.serialize(currentWorkspace.id, currentWorkspace.name);
-      serialized.createdAt = currentWorkspace.createdAt;
-      this.appState.workspaces[this.activeWorkspaceIndex] = serialized;
-    }
-
-    // Switch to new workspace
+    const generation = ++this.switchGeneration;
+    if (this.saveTimeout) clearTimeout(this.saveTimeout);
+    const outgoing = this.currentWorkspaceUpdate()?.workspaces ?? [];
+    const next = this.appState.workspaces[index]!;
+    this.switching = true;
     this.activeWorkspaceIndex = index;
-    this.appState.activeWorkspaceId = this.appState.workspaces[index]!.id;
-
-    const newWorkspace = this.appState.workspaces[index]!;
-    void this.tileManager.restore(newWorkspace).then(() => {
-      this.updateWorkspaceButton();
+    this.appState.activeWorkspaceId = next.id;
+    void window.tilora.saveWorkspaces({
+      activeWorkspaceId: next.id, workspaces: [...outgoing, next],
+    }).then(saved => { if (!saved) console.error('Workspace switch write failed'); }).catch(console.error);
+    this.urlBar.value = '';
+    this.updateWorkspaceButton();
+    void this.tileManager.restore(next).then(() => {
+      if (generation !== this.switchGeneration) return;
+      this.switching = false;
       this.urlBar.value = this.tileManager.getCurrentUrl();
       this.updateNavButtons();
-    });
-
-    // Save immediately
-    void this.saveState();
+      this.scheduleSave();
+    }).catch(error => console.error('Workspace restore failed', error));
   }
 
-  /**
-   * Create a new workspace
-   */
   private createNewWorkspace(): void {
     if (!this.appState) return;
-
-    // Save current workspace
-    const currentWorkspace = this.appState.workspaces[this.activeWorkspaceIndex];
-    if (currentWorkspace) {
-      const serialized = this.tileManager.serialize(currentWorkspace.id, currentWorkspace.name);
-      serialized.createdAt = currentWorkspace.createdAt;
-      this.appState.workspaces[this.activeWorkspaceIndex] = serialized;
-    }
-
-    // Create new workspace
-    const newWorkspace = createDefaultWorkspace(`Workspace ${this.appState.workspaces.length + 1}`);
-    this.appState.workspaces.push(newWorkspace);
-
-    // Switch to new workspace
-    this.activeWorkspaceIndex = this.appState.workspaces.length - 1;
-    this.appState.activeWorkspaceId = newWorkspace.id;
-
-    void this.tileManager.restore(newWorkspace).then(() => {
-      this.updateWorkspaceButton();
-      this.urlBar.value = this.tileManager.getCurrentUrl();
-      this.updateNavButtons();
-    });
-
-    // Save immediately
-    void this.saveState();
+    this.appState.workspaces.push(createDefaultWorkspace(`Workspace ${this.appState.workspaces.length + 1}`));
+    this.switchWorkspace(this.appState.workspaces.length - 1);
   }
 
   /**
@@ -181,7 +188,9 @@ class TiloraApp {
     if (!this.appState) return;
     const workspace = this.appState.workspaces[this.activeWorkspaceIndex];
     if (workspace) {
-      this.btnWorkspace.textContent = `${workspace.name} (${this.activeWorkspaceIndex + 1}/${this.appState.workspaces.length})`;
+      const label = document.getElementById('workspace-label');
+      if (label) label.textContent = `${workspace.name} (${this.activeWorkspaceIndex + 1}/${this.appState.workspaces.length})`;
+      this.btnWorkspace.title = `Choose workspace. Current: ${workspace.name}`;
     }
   }
 
@@ -211,6 +220,27 @@ class TiloraApp {
   }
 
   private setupEventListeners(): void {
+    window.addEventListener('beforeunload', () => {
+      const update = this.currentWorkspaceUpdate();
+      if (update) window.tilora.flushWorkspaces(update);
+    });
+
+    this.btnWorkspace.addEventListener('click', () => {
+      if (!this.appState || this.btnWorkspace.getAttribute('aria-expanded') === 'true') return;
+      const bounds = this.btnWorkspace.getBoundingClientRect();
+      this.btnWorkspace.setAttribute('aria-expanded', 'true');
+      void window.tilora.showWorkspaceMenu({
+        workspaces: this.appState.workspaces.map(workspace => workspace.name),
+        activeIndex: this.activeWorkspaceIndex,
+        x: bounds.left,
+        y: bounds.bottom,
+      }).catch(error => {
+        console.error('Could not open workspace menu:', error);
+      }).finally(() => {
+        this.btnWorkspace.setAttribute('aria-expanded', 'false');
+      });
+    });
+
     // URL bar - navigate on Enter
     this.urlBar.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -370,11 +400,13 @@ class TiloraApp {
     this.btnForward.disabled = !this.tileManager.canGoForward();
 
     if (this.tileManager.isLoading()) {
-      this.btnReload.textContent = '✕';
+      this.btnReload.dataset.loading = 'true';
       this.btnReload.title = 'Stop';
+      this.btnReload.setAttribute('aria-label', 'Stop loading');
     } else {
-      this.btnReload.textContent = '↻';
+      this.btnReload.dataset.loading = 'false';
       this.btnReload.title = 'Reload';
+      this.btnReload.setAttribute('aria-label', 'Reload');
     }
   }
 }

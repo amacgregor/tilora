@@ -2,7 +2,7 @@
  * Type declarations for the tilora API exposed via preload
  */
 
-import type { AppState } from '../../shared/workspace';
+import type { AppState, WorkspaceMenuRequest, WorkspaceUpdate } from '../../shared/workspace';
 import type {
   BoundsUpdate,
   CreateTileResponse,
@@ -52,15 +52,19 @@ interface TilesAPI {
 
 interface TiloraAPI {
   getWindowBounds: () => Promise<{ width: number; height: number }>;
+  getWindowProfile: () => Promise<{ id: string; name: string; color: string } | null>;
 
   // Persistence
   loadAppState: () => Promise<AppState>;
+  flushWorkspaces: (update: WorkspaceUpdate) => void;
+  saveWorkspaces: (update: WorkspaceUpdate) => Promise<boolean>;
   saveAppState: (state: AppState) => Promise<boolean>;
 
   // Fullscreen control
   exitWindowFullscreen: () => Promise<void>;
 
   // Workspace switching
+  showWorkspaceMenu: (request: WorkspaceMenuRequest) => Promise<void>;
   onSwitchWorkspace: (callback: (index: number) => void) => () => void;
   onNewWorkspace: (callback: () => void) => () => void;
 
@@ -106,6 +110,9 @@ interface TiloraAPI {
 
   // Extension registration control (for workspace switching)
   extensions: ExtensionsAPI;
+
+  // Profile management
+  profiles: ProfilesAPI;
 }
 
 /**
@@ -117,9 +124,32 @@ interface ExtensionsAPI {
 }
 
 /**
+ * Profile type
+ */
+interface Profile {
+  id: string;
+  name: string;
+  color: string;
+  createdAt: number;
+}
+
+/**
+ * Profiles API for managing browser profiles
+ */
+interface ProfilesAPI {
+  list: () => Promise<Profile[]>;
+  get: (profileId: string) => Promise<Profile | null>;
+  create: (name: string, color?: string) => Promise<Profile>;
+  update: (profileId: string, updates: { name?: string; color?: string }) => Promise<Profile | null>;
+  delete: (profileId: string) => Promise<boolean>;
+  setDefault: (profileId: string) => Promise<boolean>;
+}
+
+/**
  * Overlay API for transparent overlay window
  */
 interface OverlayAPI {
+  enabled: boolean;
   updateTiles: (payload: OverlayUpdatePayload) => Promise<void>;
   onToggleMute: (callback: (tileId: string) => void) => () => void;
 }

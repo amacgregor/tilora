@@ -29,6 +29,7 @@ export const IPC_CHANNELS = {
   RENAME_WORKSPACE: 'rename-workspace',
   WORKSPACE_CHANGED: 'workspace-changed',
   WORKSPACES_LIST: 'workspaces-list',
+  WORKSPACE_SHOW_MENU: 'workspace:show-menu',
 
   // Audio
   TOGGLE_MUTE: 'toggle-mute',
@@ -61,6 +62,7 @@ export const IPC_CHANNELS = {
   TILE_VIEW_CREATED: 'tile-view:created',
   TILE_VIEW_NAVIGATION_STATE: 'tile-view:navigation-state',
   TILE_VIEW_TITLE_UPDATED: 'tile-view:title-updated',
+  TILE_VIEW_INDICATOR_CLICK: 'tile-view:indicator-click',
   TILE_VIEW_AUDIO_STATE: 'tile-view:audio-state',
   TILE_VIEW_LOAD_ERROR: 'tile-view:load-error',
   TILE_VIEW_FOCUSED: 'tile-view:focused',
@@ -74,6 +76,23 @@ export const IPC_CHANNELS = {
   // Extension registration control (for workspace switching)
   EXTENSION_PAUSE_REGISTRATION: 'extension:pause-registration',
   EXTENSION_RESUME_REGISTRATION: 'extension:resume-registration',
+
+  // Profile management
+  PROFILE_LIST: 'profile:list',
+  PROFILE_GET: 'profile:get',
+  PROFILE_GET_DEFAULT: 'profile:get-default',
+  PROFILE_CREATE: 'profile:create',
+  PROFILE_UPDATE: 'profile:update',
+  PROFILE_DELETE: 'profile:delete',
+  PROFILE_SET_DEFAULT: 'profile:set-default',
+
+  // Profile selector dialog
+  PROFILE_SHOW_SELECTOR: 'profile:show-selector',
+  PROFILE_SELECTOR_RESULT: 'profile:selector-result',
+  PROFILE_SELECTOR_RESIZE: 'profile:selector-resize',
+
+  // Get current window's profile
+  GET_WINDOW_PROFILE: 'get-window-profile',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

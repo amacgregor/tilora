@@ -21,6 +21,7 @@ export const WINDOW_CONFIG = {
 };
 
 export const LAYOUT_CONFIG = {
+  tileInset: 1,
   borderWidth: 1,
   focusBorderWidth: 2,
   resizeHandleSize: 8,
@@ -35,6 +36,8 @@ export const TILE_LIFECYCLE = {
   sleepAfterInactiveMs: 0,
   // Snapshot quality (0-100)
   snapshotQuality: 80,
+  // Maximum width retained for a sleeping tile screenshot
+  snapshotMaxWidth: 512,
 };
 
 export const COLORS = {

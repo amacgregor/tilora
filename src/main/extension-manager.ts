@@ -5,7 +5,7 @@
  */
 
 import { app, session, BrowserWindow } from 'electron';
-import { ElectronChromeExtensions } from 'electron-chrome-extensions';
+import type { ElectronChromeExtensions } from 'electron-chrome-extensions';
 import * as path from 'path';
 import * as fs from 'fs';
 import { tileViewManager } from './tile-view-manager';
@@ -52,12 +52,12 @@ export class ExtensionManager {
     this.extensionSession = session.fromPartition(EXTENSION_PARTITION);
 
     // Create the extension handler
+    const { ElectronChromeExtensions } = await import('electron-chrome-extensions');
     this.extensions = new ElectronChromeExtensions({
-      license: 'GPL-3.0',
       session: this.extensionSession,
 
       // Handle chrome.tabs.create
-      createTab: async (details) => {
+      createTab: (details: { url?: string }) => {
         // Find an active window
         const windows = BrowserWindow.getAllWindows();
         const targetWindow = windows.find(w => !w.isDestroyed()) || null;
@@ -80,11 +80,11 @@ export class ExtensionManager {
           throw new Error('Failed to create tab');
         }
 
-        return [webContents, targetWindow];
+        return Promise.resolve<[Electron.WebContents, BrowserWindow]>([webContents, targetWindow]);
       },
 
       // Handle chrome.tabs.update (select tab)
-      selectTab: (tab, window) => {
+      selectTab: (tab) => {
         const tileId = tileViewManager.findTileByWebContents(tab);
         if (tileId) {
           tileViewManager.focus(tileId);
@@ -92,7 +92,7 @@ export class ExtensionManager {
       },
 
       // Handle chrome.tabs.remove
-      removeTab: (tab, window) => {
+      removeTab: (tab) => {
         const tileId = tileViewManager.findTileByWebContents(tab);
         if (tileId) {
           tileViewManager.destroyView(tileId);
@@ -207,7 +207,7 @@ export class ExtensionManager {
     if (webContents && !webContents.isDestroyed()) {
       try {
         this.extensions.removeTab(webContents);
-      } catch (err) {
+      } catch {
         // Ignore errors when removing destroyed tabs
         console.log('[ExtensionManager] Tab already removed or destroyed');
       }

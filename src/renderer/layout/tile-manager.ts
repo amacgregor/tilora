@@ -6,11 +6,11 @@
  */
 
 import {
-  LayoutNode,
-  SplitDirection,
-  Bounds,
-  TileBounds,
-  Direction,
+  type LayoutNode,
+  type SplitDirection,
+  type Bounds,
+  type TileBounds,
+  type Direction,
   createLeaf,
   splitNode,
   removeNode,
@@ -21,11 +21,11 @@ import {
   swapTiles,
   adjustSplitInDirection,
 } from './bsp';
-import { TileProxy, SleepingTile, createTileProxy } from './tile-proxy';
-import type { Workspace, TileState, SerializedLayoutNode } from '@shared/workspace';
+import { type TileProxy, type SleepingTile, createTileProxy } from './tile-proxy';
+import type { Workspace, TileState } from '@shared/workspace';
 import type { BoundsUpdate } from '@shared/tile-ipc';
 import type { OverlayTileState, OverlayUpdatePayload } from '@shared/overlay-types';
-import { TILE_LIFECYCLE, WINDOW_CONFIG } from '@shared/constants';
+import { LAYOUT_CONFIG, TILE_LIFECYCLE, WINDOW_CONFIG } from '@shared/constants';
 
 export class TileManager {
   private container: HTMLElement;
@@ -50,6 +50,16 @@ export class TileManager {
   private eventUnsubscribers: Array<() => void> = [];
 
   // Restore operation tracking - increments on each restore to detect stale operations
+  private readonly tileByView = new Map<string, string>();
+  private readonly pendingSleep = new Set<TileProxy>();
+  private readonly pendingWake = new Map<string, Promise<void>>();
+  private resizeFrame = 0;
+  private readonly onResize = (): void => {
+    if (!this.resizeFrame) this.resizeFrame = requestAnimationFrame(() => {
+      this.resizeFrame = 0;
+      if (this.layout && !this.isRestoring) this.updateLayout();
+    });
+  };
   private restoreGeneration: number = 0;
   private isRestoring: boolean = false;
   private restorePromise: Promise<void> | null = null;
@@ -61,7 +71,7 @@ export class TileManager {
     this.setupEventListeners();
 
     // Handle window resize
-    window.addEventListener('resize', () => this.updateLayout());
+    window.addEventListener('resize', this.onResize);
   }
 
   /**
@@ -92,7 +102,8 @@ export class TileManager {
         const tileId = this.getTileIdByViewId(data.tileId) || data.tileId;
         const proxy = this.tileProxies.get(tileId);
         if (proxy) {
-          proxy.url = data.url;
+          proxy.committedUrl = data.url;
+          if (data.url) proxy.url = data.url;
           proxy.title = data.title;
           proxy.canGoBack = data.canGoBack;
           proxy.canGoForward = data.canGoForward;
@@ -123,6 +134,8 @@ export class TileManager {
         const tileId = this.getTileIdByViewId(data.tileId) || data.tileId;
         const proxy = this.tileProxies.get(tileId);
         if (proxy) {
+          if (proxy.isMuted !== data.isMuted) this.notifyStateChange();
+          proxy.isMuted = data.isMuted;
           proxy.isAudioPlaying = data.isPlaying;
           this.updateAudioIndicator(tileId);
         }
@@ -156,7 +169,7 @@ export class TileManager {
         if (!this.tileProxies.has(tileId)) return;
 
         if (tileId !== this.focusedTileId) {
-          this.focusTile(tileId);
+          this.updateFocusedTile(tileId);
         }
       })
     );
@@ -199,6 +212,8 @@ export class TileManager {
    * Clean up event listeners
    */
   destroy(): void {
+    window.removeEventListener('resize', this.onResize);
+    cancelAnimationFrame(this.resizeFrame);
     for (const unsubscribe of this.eventUnsubscribers) {
       unsubscribe();
     }
@@ -223,7 +238,7 @@ export class TileManager {
    * Create a tile via IPC
    * @param generation - The restore generation this tile belongs to (for cancellation)
    */
-  private async createTile(tileId: string, url: string, muted: boolean = false, generation?: number): Promise<void> {
+  private async createTile(tileId: string, url: string, muted: boolean = false, generation = this.restoreGeneration): Promise<void> {
     const response = await window.tilora.tiles.create(url);
 
     if (!response.success) {
@@ -232,50 +247,36 @@ export class TileManager {
     }
 
     // If a generation was provided and it's now stale, destroy the view we just created
-    if (generation !== undefined && generation !== this.restoreGeneration) {
+    if (generation !== this.restoreGeneration) {
       console.log('[TileManager] Destroying orphaned tile from stale restore');
       void window.tilora.tiles.destroy(response.tileId);
       return;
     }
 
     // Create proxy with the ID from main process
-    const proxy = createTileProxy(response.tileId, url);
+    const proxy = createTileProxy(tileId, url, response.tileId);
     proxy.isMuted = muted;
 
-    // Map our layout tileId to the actual view tileId
-    // For simplicity, we'll use the response tileId directly
     this.tileProxies.set(tileId, proxy);
-
-    // Store the mapping for later use
-    (proxy as TileProxy & { viewId: string }).viewId = response.tileId;
+    this.tileByView.set(proxy.viewId, tileId);
+    this.createFocusIndicator(tileId);
 
     // Apply mute state if needed
     if (muted) {
       await window.tilora.tiles.setMuted(response.tileId, true);
     }
 
-    // Create focus indicator element
-    this.createFocusIndicator(tileId);
   }
 
   /**
    * Get the view ID for a proxy (the ID used by main process)
    */
   private getViewId(tileId: string): string {
-    const proxy = this.tileProxies.get(tileId);
-    return (proxy as TileProxy & { viewId?: string })?.viewId || tileId;
+    return this.tileProxies.get(tileId)?.viewId ?? tileId;
   }
 
-  /**
-   * Find tile ID by view ID (reverse lookup)
-   */
-  private getTileIdByViewId(viewId: string): string | null {
-    for (const [tileId, proxy] of this.tileProxies) {
-      if ((proxy as TileProxy & { viewId?: string })?.viewId === viewId) {
-        return tileId;
-      }
-    }
-    return null;
+  private getTileIdByViewId(viewId: string): string | undefined {
+    return this.tileByView.get(viewId);
   }
 
   /**
@@ -283,7 +284,7 @@ export class TileManager {
    */
   private async removeTile(tileId: string): Promise<void> {
     const viewId = this.getViewId(tileId);
-    await window.tilora.tiles.destroy(viewId);
+    this.tileByView.delete(viewId);
 
     // Remove UI elements
     this.audioIndicators.get(tileId)?.remove();
@@ -294,6 +295,7 @@ export class TileManager {
     this.focusIndicators.delete(tileId);
 
     this.tileProxies.delete(tileId);
+    await window.tilora.tiles.destroy(viewId);
   }
 
   /**
@@ -603,11 +605,12 @@ export class TileManager {
    * Note: Main process adds toolbar offset, so we just pass local bounds
    */
   private toWindowBounds(localBounds: Bounds): Bounds {
+    const inset = LAYOUT_CONFIG.tileInset;
     return {
-      x: Math.round(localBounds.x),
-      y: Math.round(localBounds.y),
-      width: Math.round(localBounds.width),
-      height: Math.round(localBounds.height),
+      x: Math.round(localBounds.x) + inset,
+      y: Math.round(localBounds.y) + inset,
+      width: Math.max(1, Math.round(localBounds.width) - inset * 2),
+      height: Math.max(1, Math.round(localBounds.height) - inset * 2),
     };
   }
 
@@ -635,12 +638,16 @@ export class TileManager {
 
       if (proxy) {
         // Update proxy bounds (full bounds for overlay positioning)
+        const previous = proxy.bounds;
+        const changed = bounds.x !== previous.x || bounds.y !== previous.y ||
+          bounds.width !== previous.width || bounds.height !== previous.height;
         proxy.bounds = bounds;
 
         // Check if tile should sleep
         if (this.shouldSleep(bounds) && tileId !== this.focusedTileId) {
           void this.sleepTile(tileId);
-        } else {
+        }
+        if (changed) {
           // Add to batch update with window bounds for the view
           boundsUpdates.push({
             id: this.getViewId(tileId),
@@ -650,16 +657,7 @@ export class TileManager {
       } else if (sleepingTile) {
         // Check if tile should wake
         if (!this.shouldSleep(bounds)) {
-          void this.wakeTile(tileId).then(() => {
-            const awakened = this.tileProxies.get(tileId);
-            if (awakened) {
-              awakened.bounds = bounds;
-              void window.tilora.tiles.setBounds([{
-                id: this.getViewId(tileId),
-                bounds: this.toWindowBounds(bounds),
-              }]);
-            }
-          });
+          void this.wakeTile(tileId);
         } else {
           // Update placeholder position
           this.applyBoundsToElement(sleepingTile.element, bounds);
@@ -693,6 +691,7 @@ export class TileManager {
    * Send tile states to overlay window for rendering borders and audio indicators
    */
   private sendOverlayUpdate(): void {
+    if (!window.tilora.overlay.enabled) return;
     const tiles: OverlayTileState[] = [];
 
     for (const [tileId, proxy] of this.tileProxies) {
@@ -722,10 +721,11 @@ export class TileManager {
   }
 
   private applyBoundsToElement(element: HTMLElement, bounds: Bounds): void {
-    element.style.left = `${bounds.x}px`;
-    element.style.top = `${bounds.y}px`;
-    element.style.width = `${bounds.width}px`;
-    element.style.height = `${bounds.height}px`;
+    const inset = LAYOUT_CONFIG.tileInset;
+    element.style.left = `${bounds.x + inset}px`;
+    element.style.top = `${bounds.y + inset}px`;
+    element.style.width = `${Math.max(1, bounds.width - inset * 2)}px`;
+    element.style.height = `${Math.max(1, bounds.height - inset * 2)}px`;
   }
 
   private updateFocusIndicators(): void {
@@ -752,7 +752,7 @@ export class TileManager {
    * Split the focused tile
    */
   async split(direction: SplitDirection): Promise<string | null> {
-    if (!this.focusedTileId) return null;
+    if (this.isRestoring || !this.focusedTileId) return null;
 
     const result = splitNode(this.layout, this.focusedTileId, direction);
     if (!result) return null;
@@ -761,9 +761,6 @@ export class TileManager {
 
     // Create tile for new split
     await this.createTile(result.newTileId, 'https://www.google.com');
-
-    // Update layout
-    this.updateLayout();
 
     // Focus the new tile
     this.focusTile(result.newTileId);
@@ -779,7 +776,7 @@ export class TileManager {
    */
   async openInNewTile(url: string, focusNew: boolean = true, direction: SplitDirection = 'vertical'): Promise<void> {
     const originalTileId = this.focusedTileId;
-    if (!originalTileId) return;
+    if (this.isRestoring || !originalTileId) return;
 
     // Split to create a new tile
     const result = splitNode(this.layout, originalTileId, direction);
@@ -789,9 +786,6 @@ export class TileManager {
 
     // Create tile for new split with the target URL
     await this.createTile(result.newTileId, url);
-
-    // Update layout
-    this.updateLayout();
 
     // Focus based on disposition
     if (focusNew) {
@@ -807,7 +801,7 @@ export class TileManager {
    */
   async closeTile(tileId?: string): Promise<boolean> {
     const targetId = tileId || this.focusedTileId;
-    if (!targetId) return false;
+    if (this.isRestoring || !targetId) return false;
 
     // Don't close if it's the only tile
     if (countTiles(this.layout) <= 1) return false;
@@ -844,22 +838,26 @@ export class TileManager {
   focusTile(tileId: string): void {
     // Check if tile is sleeping and wake it first
     if (this.sleepingTiles.has(tileId)) {
-      void this.wakeTile(tileId);
+      void this.wakeTile(tileId).then(() => {
+        if (this.tileProxies.has(tileId)) this.focusTile(tileId);
+      });
+      return;
     }
 
     if (!this.tileProxies.has(tileId)) return;
 
-    this.focusedTileId = tileId;
-    this.updateFocusIndicators();
-    this.onFocusChange?.(tileId);
-
-    // Focus the view in main process
+    this.updateFocusedTile(tileId);
     void window.tilora.tiles.focus(this.getViewId(tileId));
+  }
+
+  private updateFocusedTile(tileId: string): void {
+    this.focusedTileId = tileId;
+    this.onFocusChange?.(tileId);
 
     // Update URL bar with this tile's URL
     const proxy = this.tileProxies.get(tileId);
     if (proxy) {
-      this.onUrlChange?.(tileId, proxy.url);
+      this.onUrlChange?.(tileId, proxy.committedUrl);
     }
 
     this.updateLayout();
@@ -950,7 +948,7 @@ export class TileManager {
    */
   getCurrentUrl(): string {
     const proxy = this.getFocusedTile();
-    return proxy?.url || '';
+    return proxy?.committedUrl || '';
   }
 
   /**
@@ -1031,6 +1029,7 @@ export class TileManager {
 
     // Include sleeping tiles
     for (const [id, sleepingTile] of this.sleepingTiles) {
+      if (this.tileProxies.has(id)) continue;
       tiles.push({
         id,
         url: sleepingTile.url,
@@ -1042,7 +1041,7 @@ export class TileManager {
     return {
       id: workspaceId,
       name: workspaceName,
-      layout: this.layout as SerializedLayoutNode,
+      layout: this.layout,
       tiles,
       focusedTileId: this.focusedTileId,
       createdAt: Date.now(),
@@ -1098,49 +1097,31 @@ export class TileManager {
     const isStale = (): boolean => this.restoreGeneration !== generation;
 
     try {
-      // Pause extension registration to prevent listener leaks during rapid switching
-      await window.tilora.extensions.pauseRegistration();
-
-      // Clear existing tiles
       await this.clearAllTiles();
-
-      // Check if a newer restore started
-      if (isStale()) {
-        console.log('[TileManager] Restore aborted - newer restore in progress');
-        return;
-      }
-
-      // Add delay after clearing to let extension library clean up listeners
-      await new Promise(resolve => setTimeout(resolve, 100));
-
-      if (isStale()) {
-        console.log('[TileManager] Restore aborted during cleanup delay');
-        return;
-      }
+      if (isStale()) return;
 
       // Restore layout
-      this.layout = workspace.layout as LayoutNode;
+      this.layout = workspace.layout;
 
-      // Create tiles for each saved tile (sequentially to maintain order)
-      for (const tileState of workspace.tiles) {
-        // Check before each tile creation
-        if (isStale()) {
-          console.log('[TileManager] Restore aborted during tile creation');
-          return;
-        }
-
-        // Pass generation so createTile can clean up if restore is cancelled mid-flight
-        await this.createTile(tileState.id, tileState.url, tileState.isMuted ?? false, generation);
-
-        // Check again after creation (in case it was cancelled during await)
-        if (isStale()) {
-          console.log('[TileManager] Restore aborted after tile creation');
-          return;
-        }
-
-        const proxy = this.tileProxies.get(tileState.id);
-        if (proxy) {
-          proxy.title = tileState.title;
+      const bounds = new Map(this.getTileBounds().map(tile => [tile.tileId, tile.bounds]));
+      this.focusedTileId = workspace.focusedTileId && bounds.has(workspace.focusedTileId)
+        ? workspace.focusedTileId : workspace.tiles[0]?.id ?? null;
+      const ordered = [...workspace.tiles].sort((a, b) =>
+        Number(b.id === this.focusedTileId) - Number(a.id === this.focusedTileId));
+      for (const tile of ordered) {
+        if (isStale()) return;
+        const rect = bounds.get(tile.id);
+        if (rect && this.shouldSleep(rect) && tile.id !== this.focusedTileId) {
+          this.showSleepingTile(tile.id, tile.url, tile.title, !!tile.isMuted, '', rect);
+        } else {
+          await this.createTile(tile.id, tile.url, tile.isMuted, generation);
+          const proxy = this.tileProxies.get(tile.id);
+          if (proxy) {
+            proxy.title = tile.title;
+            if (tile.id === this.focusedTileId && !isStale()) {
+              this.updateLayout();
+            }
+          }
         }
       }
 
@@ -1150,66 +1131,27 @@ export class TileManager {
         return;
       }
 
-      // Restore focus
-      if (workspace.focusedTileId && this.tileProxies.has(workspace.focusedTileId)) {
-        this.focusedTileId = workspace.focusedTileId;
-      } else {
-        const allIds = getAllTileIds(this.layout);
-        this.focusedTileId = allIds[0] || null;
-      }
-
       this.updateLayout();
-
-      // Focus the restored tile (after layout is updated)
-      if (this.focusedTileId && !isStale()) {
-        const viewId = this.getViewId(this.focusedTileId);
-        void window.tilora.tiles.focus(viewId);
-      }
+      const focused = this.getFocusedTile();
+      if (focused) await window.tilora.tiles.focus(focused.viewId);
 
     } finally {
-      // Only clear isRestoring and resume registration if this is still the current generation
-      if (!isStale()) {
-        // Resume extension registration - this processes all pending registrations
-        try {
-          await window.tilora.extensions.resumeRegistration();
-        } catch (e) {
-          console.error('[TileManager] Failed to resume extension registration:', e);
-        }
-
-        // Use longer delay to ensure all focus events are processed
-        setTimeout(() => {
-          // Double-check before clearing
-          if (this.restoreGeneration === generation) {
-            this.isRestoring = false;
-          }
-        }, 200);
-      }
+      if (!isStale()) this.isRestoring = false;
     }
   }
 
-  /**
-   * Clear all tiles
-   * Destroys tiles sequentially to allow extension library to properly clean up listeners
-   */
   private async clearAllTiles(): Promise<void> {
-    // Get all tile IDs upfront since we'll be modifying the map
-    const tileIds = Array.from(this.tileProxies.keys());
-    const sleepingTileIds = Array.from(this.sleepingTiles.keys());
-
-    // Destroy tiles sequentially to reduce listener pressure
-    for (const tileId of tileIds) {
-      await this.removeTile(tileId);
-      // Small delay between destructions to let extension library clean up
-      await new Promise(resolve => setTimeout(resolve, 5));
-    }
-
-    for (const tileId of sleepingTileIds) {
-      this.removeSleepingTile(tileId);
-    }
-
-    this.tileProxies.clear();
-    this.sleepingTiles.clear();
+    for (const id of this.sleepingTiles.keys()) this.removeSleepingTile(id);
+    this.pendingWake.clear();
     this.focusedTileId = null;
+    await Promise.all(Array.from(this.tileProxies.keys(), id => this.removeTile(id)));
+  }
+
+  private showSleepingTile(id: string, url: string, title: string, isMuted: boolean, snapshot: string, bounds: Bounds): void {
+    const element = this.createSleepingPlaceholder(id, title, snapshot);
+    this.sleepingTiles.set(id, { id, url, title, isMuted, element });
+    this.applyBoundsToElement(element, bounds);
+    this.container.appendChild(element);
   }
 
   /**
@@ -1217,62 +1159,42 @@ export class TileManager {
    */
   private async sleepTile(tileId: string): Promise<void> {
     const proxy = this.tileProxies.get(tileId);
-    if (!proxy) return;
-
-    // Don't sleep the focused tile
-    if (tileId === this.focusedTileId) return;
-
-    // Capture snapshot
-    let snapshot = '';
+    if (!proxy || this.pendingSleep.has(proxy) || tileId === this.focusedTileId) return;
+    const generation = this.restoreGeneration;
+    this.pendingSleep.add(proxy);
     try {
-      const result = await window.tilora.tiles.capture(this.getViewId(tileId));
-      snapshot = result.dataUrl;
-    } catch (e) {
-      console.warn('Failed to capture snapshot for tile:', tileId, e);
+      const snapshot = await window.tilora.tiles.capture(proxy.viewId).then(result => result.dataUrl, () => '');
+      if (generation !== this.restoreGeneration || this.tileProxies.get(tileId) !== proxy ||
+          tileId === this.focusedTileId || !this.shouldSleep(proxy.bounds)) return;
+      this.showSleepingTile(tileId, proxy.url, proxy.title, proxy.isMuted, snapshot, proxy.bounds);
+      await this.removeTile(tileId);
+    } finally {
+      this.pendingSleep.delete(proxy);
     }
-
-    // Create placeholder element
-    const element = this.createSleepingPlaceholder(tileId, proxy.title, snapshot);
-
-    // Store sleeping tile data with placeholder element
-    const sleepingTile: SleepingTile = {
-      id: tileId,
-      url: proxy.url,
-      title: proxy.title,
-      snapshot,
-      isMuted: proxy.isMuted,
-      element,
-    };
-    this.sleepingTiles.set(tileId, sleepingTile);
-
-    // Remove the view
-    await this.removeTile(tileId);
-
-    // Add placeholder to container
-    this.container.appendChild(element);
-
-    console.log('Tile put to sleep:', tileId);
   }
 
-  /**
-   * Wake a sleeping tile
-   */
-  private async wakeTile(tileId: string): Promise<void> {
-    const sleepingTile = this.sleepingTiles.get(tileId);
-    if (!sleepingTile) return;
-
-    // Remove placeholder
-    sleepingTile.element.remove();
-    this.sleepingTiles.delete(tileId);
-
-    // Recreate tile
-    await this.createTile(tileId, sleepingTile.url, sleepingTile.isMuted);
-    const proxy = this.tileProxies.get(tileId);
-    if (proxy) {
-      proxy.title = sleepingTile.title;
-    }
-
-    console.log('Tile woken up:', tileId);
+  private wakeTile(tileId: string): Promise<void> {
+    const pending = this.pendingWake.get(tileId);
+    if (pending) return pending;
+    const tile = this.sleepingTiles.get(tileId);
+    if (!tile) return Promise.resolve();
+    const generation = this.restoreGeneration;
+    const wake = this.createTile(tileId, tile.url, tile.isMuted, generation).then(async () => {
+      if (generation !== this.restoreGeneration) return;
+      const proxy = this.tileProxies.get(tileId);
+      if (!proxy) return;
+      if (this.sleepingTiles.get(tileId) !== tile) {
+        await this.removeTile(tileId);
+        return;
+      }
+      proxy.title = tile.title;
+      this.removeSleepingTile(tileId);
+      this.onResize();
+    }).finally(() => {
+      if (this.pendingWake.get(tileId) === wake) this.pendingWake.delete(tileId);
+    });
+    this.pendingWake.set(tileId, wake);
+    return wake;
   }
 
   /**

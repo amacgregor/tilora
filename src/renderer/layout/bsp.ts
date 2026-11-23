@@ -6,7 +6,6 @@
  * - Leaf nodes contain actual tile content
  */
 
-import { v4 as uuidv4 } from 'uuid';
 
 export type SplitDirection = 'horizontal' | 'vertical';
 
@@ -45,8 +44,8 @@ export interface TileBounds {
 export function createLeaf(tileId?: string): LeafNode {
   return {
     type: 'leaf',
-    id: uuidv4(),
-    tileId: tileId || uuidv4(),
+    id: crypto.randomUUID(),
+    tileId: tileId || crypto.randomUUID(),
   };
 }
 
@@ -59,7 +58,7 @@ export function splitNode(
   direction: SplitDirection,
   ratio = 0.5
 ): { newRoot: LayoutNode; newTileId: string } | null {
-  const newTileId = uuidv4();
+  const newTileId = crypto.randomUUID();
 
   const result = splitNodeRecursive(root, targetId, direction, ratio, newTileId);
   if (result) {
@@ -81,7 +80,7 @@ function splitNodeRecursive(
       const newLeaf = createLeaf(newTileId);
       const splitNode: SplitNode = {
         type: 'split',
-        id: uuidv4(),
+        id: crypto.randomUUID(),
         direction,
         ratio,
         first: node,
@@ -438,7 +437,7 @@ export function adjustSplitInDirection(
       const position = whichChild(split, tileId);
 
       // Calculate the delta based on position and direction
-      let adjustedDelta = delta;
+      let adjustedDelta: number;
 
       if (splitDirection === 'vertical') {
         // Left/right resize

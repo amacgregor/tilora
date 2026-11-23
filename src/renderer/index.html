@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src * 'unsafe-inline' 'unsafe-eval' data: blob:; script-src * 'unsafe-inline' 'unsafe-eval'; style-src * 'unsafe-inline';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none';">
   <title>Tilora</title>
 </head>
 <body>
@@ -11,19 +11,20 @@
     <!-- Toolbar - completely separate from content area -->
     <div id="toolbar">
       <div class="toolbar-section">
-        <button id="btn-workspace" class="workspace-btn">Workspace 1</button>
+        <span id="profile-indicator" class="profile-indicator" title="Profile"><span id="profile-label"></span></span>
+        <button id="btn-workspace" class="workspace-btn" type="button" aria-label="Choose workspace" aria-haspopup="menu" aria-expanded="false"><span id="workspace-label">Workspace 1</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
       </div>
       <div class="toolbar-section nav-controls">
-        <button id="btn-back" title="Back" disabled>←</button>
-        <button id="btn-forward" title="Forward" disabled>→</button>
-        <button id="btn-reload" title="Reload">↻</button>
+        <button id="btn-back" title="Back" aria-label="Back" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m7 3-5 5 5 5M2 8h12"/></svg></button>
+        <button id="btn-forward" title="Forward" aria-label="Forward" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m9 3 5 5-5 5M14 8H2"/></svg></button>
+        <button id="btn-reload" title="Reload" aria-label="Reload" data-loading="false"><svg class="reload-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 7a5 5 0 1 0 0 2M13 3v4H9"/></svg><svg class="stop-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4h8v8H4z"/></svg></button>
       </div>
       <div class="toolbar-section url-section">
-        <input type="text" id="url-bar" placeholder="Enter URL or search..." />
+        <input type="text" id="url-bar" aria-label="Address or search" placeholder="Enter URL or search..." />
       </div>
       <div class="toolbar-section">
-        <button id="btn-split-v" title="Split Vertical">⎮</button>
-        <button id="btn-split-h" title="Split Horizontal">―</button>
+        <button id="btn-split-v" title="Split Vertically" aria-label="Split vertically"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/><path d="M8 2v12"/></svg></button>
+        <button id="btn-split-h" title="Split Horizontally" aria-label="Split horizontally"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/><path d="M2 8h12"/></svg></button>
       </div>
     </div>
 

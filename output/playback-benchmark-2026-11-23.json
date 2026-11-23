@@ -1,0 +1,923 @@
+{
+  "date": "2026-11-23",
+  "hardware": "Radeon RX 580 (Polaris), Linux/X11",
+  "electron": "45.4.1",
+  "chromium": "156.0.8078.100",
+  "scenario": "Separate Tilora profile on the physical desktop. Four visible tiles from distinct loopback sites. One or three played 1920x1080 30 fps testsrc2 video with AAC audio. An additional tile played an Opus tone in every trial. Media loaded into blobs before sampling. Same decoded source pattern and audio, separately encoded with different bitrate/quality settings.",
+  "measurement": "Three repetitions per condition, with codec order varied. Each trial started new players, warmed for 3.4 seconds, then sampled for 14 seconds. CPU cores are process CPU seconds divided by wall seconds across PIDs listed by Electron. RSS sums their resident memory (shared pages may count more than once), averaged over the two interval endpoints. Frame and error counts come from the players. Concurrent desktop activity varied; the first single-video AV1 trial overlapped development checks.",
+  "decoderProperties": {
+    "av1": [
+      {
+        "name": "Dav1dVideoDecoder",
+        "platformDecoder": false
+      }
+    ],
+    "h264": [
+      {
+        "name": "VaapiVideoDecoder",
+        "platformDecoder": true
+      }
+    ]
+  },
+  "idleFocus": {
+    "intervalSeconds": 4,
+    "beforeEvents": 3097,
+    "afterEvents": 0,
+    "beforeMainProcessCpuSeconds": 4.290814,
+    "afterMainProcessCpuSeconds": 0.006655,
+    "finalBuildVerification": {
+      "idleEvents": 0,
+      "mainProcessCpuSeconds": 0.007599,
+      "nativeFocusAndKeyboardShortcutsPassed": true
+    }
+  },
+  "pipeWire": {
+    "activeStreamReadings": 357,
+    "maxErrorCounter": 0,
+    "coverage": "Sampled after the benchmark had started. Includes repeated readings of the same stream."
+  },
+  "summary": [
+    {
+      "videoTiles": 1,
+      "codec": "av1",
+      "repeats": 3,
+      "medianCpuCores": 0.413,
+      "medianSummedRssMiB": 1267.2,
+      "frames": 1269,
+      "droppedFrames": 32,
+      "droppedPercent": 2.522,
+      "waitingEvents": 0,
+      "mediaErrors": 0,
+      "medianHostBusyPercent": 35.4
+    },
+    {
+      "videoTiles": 1,
+      "codec": "h264",
+      "repeats": 3,
+      "medianCpuCores": 0.114,
+      "medianSummedRssMiB": 1153.1,
+      "frames": 1260,
+      "droppedFrames": 1,
+      "droppedPercent": 0.079,
+      "waitingEvents": 0,
+      "mediaErrors": 0,
+      "medianHostBusyPercent": 31.0
+    },
+    {
+      "videoTiles": 3,
+      "codec": "av1",
+      "repeats": 3,
+      "medianCpuCores": 1.309,
+      "medianSummedRssMiB": 1536.6,
+      "frames": 3785,
+      "droppedFrames": 14,
+      "droppedPercent": 0.37,
+      "waitingEvents": 0,
+      "mediaErrors": 0,
+      "medianHostBusyPercent": 48.4
+    },
+    {
+      "videoTiles": 3,
+      "codec": "h264",
+      "repeats": 3,
+      "medianCpuCores": 0.2,
+      "medianSummedRssMiB": 1191.3,
+      "frames": 3781,
+      "droppedFrames": 2,
+      "droppedPercent": 0.053,
+      "waitingEvents": 0,
+      "mediaErrors": 0,
+      "medianHostBusyPercent": 30.4
+    }
+  ],
+  "trials": [
+    {
+      "type": "trial",
+      "n": 1,
+      "codec": "av1",
+      "seconds": 14.004745927999998,
+      "cores": 0.39058188046551473,
+      "rssMiB": 1212.6171875,
+      "hostBusy": 0.4587289992695398,
+      "stats": [
+        {
+          "frames": 428,
+          "drops": 32,
+          "waits": 0,
+          "errors": 0,
+          "time0": 2.757727,
+          "time1": 17.077306,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 0,
+          "time1": 0,
+          "paused": true,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 0,
+          "time1": 0,
+          "paused": true,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 2.816353,
+          "time1": 17.120567,
+          "paused": false,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        }
+      ]
+    },
+    {
+      "type": "trial",
+      "n": 1,
+      "codec": "h264",
+      "seconds": 14.002989843,
+      "cores": 0.11354717941146193,
+      "rssMiB": 1106.43359375,
+      "hostBusy": 0.31044885272876865,
+      "stats": [
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.298169,
+          "time1": 17.354063,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 0,
+          "time1": 0,
+          "paused": true,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 0,
+          "time1": 0,
+          "paused": true,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.358383,
+          "time1": 17.426822,
+          "paused": false,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        }
+      ]
+    },
+    {
+      "type": "trial",
+      "n": 3,
+      "codec": "h264",
+      "seconds": 14.003788419999998,
+      "cores": 0.19994589435535048,
+      "rssMiB": 1181.896484375,
+      "hostBusy": 0.2928752719361857,
+      "stats": [
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.282593,
+          "time1": 17.317069,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.291401,
+          "time1": 17.300049,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.314448,
+          "time1": 17.318931,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.379297,
+          "time1": 17.405963,
+          "paused": false,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        }
+      ]
+    },
+    {
+      "type": "trial",
+      "n": 3,
+      "codec": "av1",
+      "seconds": 14.001923815000008,
+      "cores": 1.3091058230415022,
+      "rssMiB": 1536.6484375,
+      "hostBusy": 0.47904630903255385,
+      "stats": [
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.39269,
+          "time1": 17.423711,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.388836,
+          "time1": 17.404939,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.326706,
+          "time1": 17.331246,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.532307,
+          "time1": 17.530699,
+          "paused": false,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        }
+      ]
+    },
+    {
+      "type": "trial",
+      "n": 3,
+      "codec": "av1",
+      "seconds": 14.00437380500001,
+      "cores": 1.3352971193416374,
+      "rssMiB": 1533.662109375,
+      "hostBusy": 0.48390360559234735,
+      "stats": [
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.327368,
+          "time1": 17.33515,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.350803,
+          "time1": 17.361664,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.343916,
+          "time1": 17.365718,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.426665,
+          "time1": 17.462434,
+          "paused": false,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        }
+      ]
+    },
+    {
+      "type": "trial",
+      "n": 3,
+      "codec": "h264",
+      "seconds": 14.001564795999991,
+      "cores": 0.22640326607677558,
+      "rssMiB": 1191.345703125,
+      "hostBusy": 0.3044667274384686,
+      "stats": [
+        {
+          "frames": 419,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.329799,
+          "time1": 17.332903,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 420,
+          "drops": 2,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.308621,
+          "time1": 17.357397,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.373311,
+          "time1": 17.377106,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.394824,
+          "time1": 17.443432,
+          "paused": false,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        }
+      ]
+    },
+    {
+      "type": "trial",
+      "n": 1,
+      "codec": "h264",
+      "seconds": 14.003954899999997,
+      "cores": 0.122108362402681,
+      "rssMiB": 1153.099609375,
+      "hostBusy": 0.29700272479564027,
+      "stats": [
+        {
+          "frames": 420,
+          "drops": 1,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.285587,
+          "time1": 17.317068,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 0,
+          "time1": 0,
+          "paused": true,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 0,
+          "time1": 0,
+          "paused": true,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.327821,
+          "time1": 17.358513,
+          "paused": false,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        }
+      ]
+    },
+    {
+      "type": "trial",
+      "n": 1,
+      "codec": "av1",
+      "seconds": 14.006210701000004,
+      "cores": 0.41338804074870944,
+      "rssMiB": 1267.197265625,
+      "hostBusy": 0.35443500502420755,
+      "stats": [
+        {
+          "frames": 421,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.291539,
+          "time1": 17.323402,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 0,
+          "time1": 0,
+          "paused": true,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 0,
+          "time1": 0,
+          "paused": true,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.37675,
+          "time1": 17.408731,
+          "paused": false,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        }
+      ]
+    },
+    {
+      "type": "trial",
+      "n": 1,
+      "codec": "av1",
+      "seconds": 14.003635691000003,
+      "cores": 0.41274995490740657,
+      "rssMiB": 1267.28515625,
+      "hostBusy": 0.34969437095155553,
+      "stats": [
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.298429,
+          "time1": 17.325635,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 0,
+          "time1": 0,
+          "paused": true,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 0,
+          "time1": 0,
+          "paused": true,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.376273,
+          "time1": 17.406943,
+          "paused": false,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        }
+      ]
+    },
+    {
+      "type": "trial",
+      "n": 1,
+      "codec": "h264",
+      "seconds": 14.002839995000016,
+      "cores": 0.10426456351149632,
+      "rssMiB": 1153.673828125,
+      "hostBusy": 0.34314350797266513,
+      "stats": [
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.307695,
+          "time1": 17.332337,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 0,
+          "time1": 0,
+          "paused": true,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 0,
+          "time1": 0,
+          "paused": true,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.371352,
+          "time1": 17.396349,
+          "paused": false,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        }
+      ]
+    },
+    {
+      "type": "trial",
+      "n": 3,
+      "codec": "h264",
+      "seconds": 14.002134212000005,
+      "cores": 0.19497027800664526,
+      "rssMiB": 1194.525390625,
+      "hostBusy": 0.38087505638249886,
+      "stats": [
+        {
+          "frames": 421,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.32987,
+          "time1": 17.331994,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 420,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.359977,
+          "time1": 17.358269,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 421,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.372942,
+          "time1": 17.375291,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.439774,
+          "time1": 17.441307,
+          "paused": false,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        }
+      ]
+    },
+    {
+      "type": "trial",
+      "n": 3,
+      "codec": "av1",
+      "seconds": 14.00357531700001,
+      "cores": 1.0304511293256888,
+      "rssMiB": 1543.611328125,
+      "hostBusy": 0.6631270596850971,
+      "stats": [
+        {
+          "frames": 422,
+          "drops": 4,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.350866,
+          "time1": 17.357739,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 421,
+          "drops": 5,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.382598,
+          "time1": 17.430263,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 422,
+          "drops": 5,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.327506,
+          "time1": 17.334974,
+          "paused": false,
+          "width": 1920,
+          "height": 1080,
+          "visible": "visible"
+        },
+        {
+          "frames": 0,
+          "drops": 0,
+          "waits": 0,
+          "errors": 0,
+          "time0": 3.385745,
+          "time1": 17.426794,
+          "paused": false,
+          "width": 0,
+          "height": 0,
+          "visible": "visible"
+        }
+      ]
+    }
+  ],
+  "youtubeSpotCheck": {
+    "scenario": "Three saved YouTube watch pages in a fresh profile. The saved YouTube Music landing page had no selected track in that profile.",
+    "observations": 8,
+    "videos": [
+      {
+        "first": {
+          "video": true,
+          "paused": false,
+          "time": 3.216527,
+          "frames": 81,
+          "drops": 3,
+          "width": 854,
+          "height": 480,
+          "ready": 4,
+          "ad": false,
+          "signIn": false,
+          "error": null
+        },
+        "last": {
+          "video": true,
+          "paused": false,
+          "time": 45.244553,
+          "frames": 1089,
+          "drops": 8,
+          "width": 854,
+          "height": 480,
+          "ready": 4,
+          "ad": false,
+          "signIn": false,
+          "error": null
+        }
+      },
+      {
+        "first": {
+          "video": true,
+          "paused": false,
+          "time": 3.928235,
+          "frames": 123,
+          "drops": 8,
+          "width": 854,
+          "height": 480,
+          "ready": 4,
+          "ad": false,
+          "signIn": false,
+          "error": null
+        },
+        "last": {
+          "video": true,
+          "paused": false,
+          "time": 46.348981,
+          "frames": 1394,
+          "drops": 42,
+          "width": 854,
+          "height": 480,
+          "ready": 4,
+          "ad": false,
+          "signIn": false,
+          "error": null
+        }
+      },
+      {
+        "first": {
+          "video": true,
+          "paused": false,
+          "time": 1.87242,
+          "frames": 61,
+          "drops": 3,
+          "width": 854,
+          "height": 480,
+          "ready": 4,
+          "ad": false,
+          "signIn": false,
+          "error": null
+        },
+        "last": {
+          "video": true,
+          "paused": false,
+          "time": 43.890857,
+          "frames": 1835,
+          "drops": 16,
+          "width": 854,
+          "height": 480,
+          "ready": 4,
+          "ad": false,
+          "signIn": false,
+          "error": null
+        }
+      }
+    ],
+    "decoderPropertiesByVideoTile": [
+      [
+        {
+          "name": "Dav1dVideoDecoder",
+          "codecs": [
+            "av1"
+          ]
+        }
+      ],
+      [
+        {
+          "name": "Dav1dVideoDecoder",
+          "codecs": [
+            "av1"
+          ]
+        }
+      ],
+      [
+        {
+          "name": "Dav1dVideoDecoder",
+          "codecs": [
+            "av1"
+          ]
+        }
+      ]
+    ],
+    "observedResolutions": [
+      "854x480",
+      "1280x720"
+    ]
+  }
+}

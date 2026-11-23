@@ -41,7 +41,7 @@ html, body {
 
 .url-section {
   flex: 1;
-  max-width: 600px;
+  min-width: 120px;
 }
 
 /* Buttons */
@@ -70,9 +70,78 @@ html, body {
   cursor: not-allowed;
 }
 
+#toolbar button:focus-visible,
+#url-bar:focus-visible {
+  outline: 2px solid #79beff;
+  outline-offset: 2px;
+}
+
+#toolbar button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+#btn-reload[data-loading="true"] .reload-icon,
+#btn-reload[data-loading="false"] .stop-icon {
+  display: none;
+}
+
 .workspace-btn {
   font-weight: 600;
   padding: 0 16px !important;
+  gap: 6px;
+  max-width: 210px;
+}
+
+#workspace-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-btn svg {
+  width: 12px !important;
+  height: 12px !important;
+}
+
+/* Profile Indicator */
+.profile-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.9);
+  cursor: default;
+  max-width: 140px;
+}
+
+.profile-indicator::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--profile-color, #3b82f6);
+  flex-shrink: 0;
+}
+
+#profile-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-indicator.default {
+  display: none;
 }
 
 /* URL Bar */
@@ -101,7 +170,7 @@ html, body {
 #content {
   flex: 1;
   position: relative;
-  background: #1e1e1e;
+  background: #303030;
   overflow: hidden;
 }
 

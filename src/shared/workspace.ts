@@ -64,9 +64,22 @@ export interface WindowGeometry {
 export interface AppState {
   version: number;
   windowId: string;
+  profileId: string;
   geometry?: WindowGeometry;
   activeWorkspaceId: string;
   workspaces: Workspace[];
+}
+
+export interface WorkspaceUpdate {
+  activeWorkspaceId: string;
+  workspaces: Workspace[];
+}
+
+export interface WorkspaceMenuRequest {
+  workspaces: string[];
+  activeIndex: number;
+  x: number;
+  y: number;
 }
 
 /**
@@ -78,13 +91,19 @@ export interface WindowsState {
 }
 
 /**
+ * Default profile ID used when none specified
+ */
+export const DEFAULT_PROFILE_ID = 'default';
+
+/**
  * Default app state for a window
  */
-export function createDefaultAppState(windowId?: string): AppState {
+export function createDefaultAppState(windowId?: string, profileId?: string): AppState {
   const defaultWorkspace = createDefaultWorkspace('Workspace 1');
   return {
     version: 1,
     windowId: windowId || generateId(),
+    profileId: profileId || DEFAULT_PROFILE_ID,
     activeWorkspaceId: defaultWorkspace.id,
     workspaces: [defaultWorkspace],
   };

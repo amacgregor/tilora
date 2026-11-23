@@ -79,6 +79,7 @@ export interface TitleUpdate {
 export interface AudioStateUpdate {
   tileId: string;
   isPlaying: boolean;
+  isMuted: boolean;
 }
 
 /**

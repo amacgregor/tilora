@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+
+usage() {
+  printf '%s\n' 'tilora       Build and start Tilora' 'tilora dev   Start Tilora with file watchers'
+}
+
+if [ "$#" -gt 1 ]; then
+  usage >&2
+  exit 2
+fi
+
+case "${1:-start}" in
+  start) set -- start ;;
+  dev) set -- run dev ;;
+  -h|--help) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+launcher=$(realpath "$0")
+cd "$(dirname "$launcher")"
+exec npm "$@"

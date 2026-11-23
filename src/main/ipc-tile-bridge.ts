@@ -1,10 +1,12 @@
+import { handleUI } from './trusted-ui';
 /**
  * IPC Bridge for Tile View operations
  *
  * Registers IPC handlers that connect renderer requests to TileViewManager
  */
 
-import { ipcMain, BrowserWindow } from 'electron';
+import { BrowserWindow } from 'electron';
+import { WINDOW_CONFIG } from '@shared/constants';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
 import { tileViewManager } from './tile-view-manager';
 import type {
@@ -28,16 +30,20 @@ function getWindowId(event: Electron.IpcMainInvokeEvent): string | null {
   return (browserWindow as BrowserWindow & { tiloraWindowId?: string }).tiloraWindowId || null;
 }
 
-/**
- * Register all tile-related IPC handlers
- */
+function owns(event: Electron.IpcMainInvokeEvent, id: string): boolean {
+  return tileViewManager.ownsView(getWindowId(event), id);
+}
+
+// Native rectangles use signed 32-bit coordinates; Y includes the toolbar offset.
+const maxCoordinate = 2 ** 31 - 1 - WINDOW_CONFIG.toolbarHeight;
+
 export function registerTileIpcHandlers(): void {
   // Create tile
-  ipcMain.handle(
+  handleUI(
     IPC_CHANNELS.TILE_VIEW_CREATE,
     (event, request: CreateTileRequest): CreateTileResponse => {
       try {
-        const windowId = request.windowId || getWindowId(event);
+        const windowId = getWindowId(event);
         if (!windowId) {
           return { tileId: '', success: false, error: 'Window not found' };
         }
@@ -52,81 +58,84 @@ export function registerTileIpcHandlers(): void {
   );
 
   // Destroy tile
-  ipcMain.handle(
+  handleUI(
     IPC_CHANNELS.TILE_VIEW_DESTROY,
-    (_event, tileId: string): boolean => {
-      return tileViewManager.destroyView(tileId);
+    (event, tileId: string): boolean => {
+      return owns(event, tileId) && tileViewManager.destroyView(tileId);
     }
   );
 
   // Set bounds (batch)
-  ipcMain.handle(
+  handleUI(
     IPC_CHANNELS.TILE_VIEW_SET_BOUNDS,
-    (_event, updates: BoundsUpdate[]): void => {
-      tileViewManager.batchSetBounds(updates);
+    (event, updates: BoundsUpdate[]): void => {
+      if (Array.isArray(updates) && updates.every(({ id, bounds }) => owns(event, id) &&
+        bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(n => Number.isInteger(n) && Math.abs(n) <= maxCoordinate) &&
+        bounds.width >= 0 && bounds.height >= 0)) tileViewManager.batchSetBounds(updates);
     }
   );
 
   // Navigate
-  ipcMain.handle(
+  handleUI(
     IPC_CHANNELS.TILE_VIEW_NAVIGATE,
-    (_event, request: NavigateRequest): boolean => {
-      return tileViewManager.navigate(request.id, request.url);
+    (event, request: NavigateRequest): boolean => {
+      return typeof request.url === 'string' && owns(event, request.id) && tileViewManager.navigate(request.id, request.url);
     }
   );
 
   // Go back
-  ipcMain.handle(
+  handleUI(
     IPC_CHANNELS.TILE_VIEW_GO_BACK,
-    (_event, tileId: string): boolean => {
-      return tileViewManager.goBack(tileId);
+    (event, tileId: string): boolean => {
+      return owns(event, tileId) && tileViewManager.goBack(tileId);
     }
   );
 
   // Go forward
-  ipcMain.handle(
+  handleUI(
     IPC_CHANNELS.TILE_VIEW_GO_FORWARD,
-    (_event, tileId: string): boolean => {
-      return tileViewManager.goForward(tileId);
+    (event, tileId: string): boolean => {
+      return owns(event, tileId) && tileViewManager.goForward(tileId);
     }
   );
 
   // Reload
-  ipcMain.handle(
+  handleUI(
     IPC_CHANNELS.TILE_VIEW_RELOAD,
-    (_event, tileId: string): boolean => {
-      return tileViewManager.reload(tileId);
+    (event, tileId: string): boolean => {
+      return owns(event, tileId) && tileViewManager.reload(tileId);
     }
   );
 
   // Stop
-  ipcMain.handle(
+  handleUI(
     IPC_CHANNELS.TILE_VIEW_STOP,
-    (_event, tileId: string): boolean => {
-      return tileViewManager.stop(tileId);
+    (event, tileId: string): boolean => {
+      return owns(event, tileId) && tileViewManager.stop(tileId);
     }
   );
 
   // Set muted
-  ipcMain.handle(
+  handleUI(
     IPC_CHANNELS.TILE_VIEW_SET_MUTED,
-    (_event, request: MuteRequest): boolean => {
-      return tileViewManager.setMuted(request.id, request.muted);
+    (event, request: MuteRequest): boolean => {
+      return typeof request.muted === 'boolean' && owns(event, request.id) && tileViewManager.setMuted(request.id, request.muted);
     }
   );
 
   // Focus
-  ipcMain.handle(
+  handleUI(
     IPC_CHANNELS.TILE_VIEW_FOCUS,
-    (_event, tileId: string): boolean => {
-      return tileViewManager.focus(tileId);
+    (event, tileId: string): boolean => {
+      return owns(event, tileId) && tileViewManager.focus(tileId);
     }
   );
 
   // Capture snapshot
-  ipcMain.handle(
+  handleUI(
     IPC_CHANNELS.TILE_VIEW_CAPTURE,
-    async (_event, tileId: string): Promise<SnapshotResponse> => {
+    async (event, tileId: string): Promise<SnapshotResponse> => {
+      if (!owns(event, tileId)) return { tileId, dataUrl: '' };
       const dataUrl = await tileViewManager.captureSnapshot(tileId);
       return { tileId, dataUrl };
     }

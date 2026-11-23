@@ -3,10 +3,11 @@
  * Supports multiple windows with per-window state files
  */
 
+import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
-import { AppState, WindowsState, createDefaultAppState, generateWindowId } from '@shared/workspace';
+import { AppState, WindowsState, createDefaultAppState, generateWindowId, DEFAULT_PROFILE_ID } from '@shared/workspace';
 
 const WINDOWS_FILE = 'tilora-windows.json';
 const STATE_FILE_PREFIX = 'tilora-state-';
@@ -29,6 +30,7 @@ function getWindowsStatePath(): string {
  * Get the path to a specific window's state file
  */
 function getWindowStatePath(windowId: string): string {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(windowId)) throw new Error('Invalid window ID');
   return path.join(getUserDataPath(), `${STATE_FILE_PREFIX}${windowId}.json`);
 }
 
@@ -43,7 +45,7 @@ export function loadWindowsState(): WindowsState {
       const data = fs.readFileSync(statePath, 'utf-8');
       const state = JSON.parse(data) as WindowsState;
       if (state.version && Array.isArray(state.windowIds)) {
-        return state;
+        return { ...state, windowIds: state.windowIds.filter(id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id)) };
       }
     }
   } catch (error) {
@@ -51,6 +53,16 @@ export function loadWindowsState(): WindowsState {
   }
 
   return { version: 1, windowIds: [] };
+}
+
+function writeAtomicSync(statePath: string, data: string): void {
+  const temporary = statePath + '.' + randomUUID() + '.tmp';
+  try {
+    fs.writeFileSync(temporary, data, { mode: 0o600 });
+    fs.renameSync(temporary, statePath);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
 }
 
 /**
@@ -61,7 +73,7 @@ export function saveWindowsState(state: WindowsState): boolean {
 
   try {
     const data = JSON.stringify(state, null, 2);
-    fs.writeFileSync(statePath, data, 'utf-8');
+    writeAtomicSync(statePath, data);
     return true;
   } catch (error) {
     console.error('Failed to save windows state:', error);
@@ -112,7 +124,7 @@ export function loadAppState(windowId?: string): AppState {
         }
 
         // Save to new format and delete legacy
-        saveAppState(state);
+        if (!saveInitialState(state)) throw new Error('Migration write failed');
         registerWindow(state.windowId);
         fs.unlinkSync(legacyPath);
 
@@ -126,7 +138,7 @@ export function loadAppState(windowId?: string): AppState {
     const newWindowId = generateWindowId();
     const newState = createDefaultAppState(newWindowId);
     registerWindow(newWindowId);
-    saveAppState(newState);
+    saveInitialState(newState);
     return newState;
   }
 
@@ -140,9 +152,15 @@ export function loadAppState(windowId?: string): AppState {
       // Validate basic structure
       if (state.version && state.workspaces && state.activeWorkspaceId) {
         // Ensure windowId is set
-        if (!state.windowId) {
-          state.windowId = windowId;
+        state.windowId = windowId;
+
+        // Migration: ensure profileId is set (for existing windows before Phase 12)
+        if (!state.profileId) {
+          state.profileId = DEFAULT_PROFILE_ID;
+          // Save the migrated state
+          saveInitialState(state);
         }
+
         return state;
       }
     }
@@ -159,7 +177,7 @@ export function loadAppState(windowId?: string): AppState {
 /**
  * Save app state for a specific window
  */
-export function saveAppState(state: AppState): boolean {
+function saveInitialState(state: AppState): boolean {
   if (!state.windowId) {
     console.error('Cannot save state without windowId');
     return false;
@@ -169,12 +187,58 @@ export function saveAppState(state: AppState): boolean {
 
   try {
     const data = JSON.stringify(state, null, 2);
-    fs.writeFileSync(statePath, data, 'utf-8');
+    writeAtomicSync(statePath, data);
     return true;
   } catch (error) {
     console.error('Failed to save app state:', error);
     return false;
   }
+}
+
+interface StateWriter {
+  latest?: AppState;
+  done: Promise<boolean>;
+}
+
+const writes = new Map<string, StateWriter>();
+
+export function saveAppState(state: AppState): Promise<boolean> {
+  const file = getWindowStatePath(state.windowId);
+  const active = writes.get(file);
+  if (active) {
+    active.latest = state;
+    return active.done;
+  }
+
+  const writer: StateWriter = { latest: state, done: Promise.resolve(true) };
+  writes.set(file, writer);
+  writer.done = (async () => {
+    let saved = false;
+    try {
+      while (writer.latest) {
+        const snapshot = writer.latest;
+        writer.latest = undefined;
+        const temporary = file + '.' + randomUUID() + '.tmp';
+        try {
+          await fs.promises.writeFile(temporary, JSON.stringify(snapshot), { mode: 0o600 });
+          await fs.promises.rename(temporary, file);
+          saved = true;
+        } catch (error) {
+          saved = false;
+          console.error('Failed to save workspace', error);
+          await fs.promises.rm(temporary, { force: true }).catch(() => {});
+        }
+      }
+      return saved;
+    } finally {
+      writes.delete(file);
+    }
+  })();
+  return writer.done;
+}
+
+export function pendingStateWrites(): Promise<unknown> | undefined {
+  return writes.size ? Promise.all(Array.from(writes.values(), writer => writer.done)) : undefined;
 }
 
 /**

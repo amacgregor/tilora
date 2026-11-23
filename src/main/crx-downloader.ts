@@ -27,8 +27,8 @@ export function extractExtensionId(input: string): string | null {
   // Format: https://chromewebstore.google.com/detail/extension-name/extensionid
   // or: https://chrome.google.com/webstore/detail/extension-name/extensionid
   const patterns = [
-    /chromewebstore\.google\.com\/detail\/[^\/]+\/([a-z]{32})/i,
-    /chrome\.google\.com\/webstore\/detail\/[^\/]+\/([a-z]{32})/i,
+    /chromewebstore\.google\.com\/detail\/[^/]+\/([a-z]{32})/i,
+    /chrome\.google\.com\/webstore\/detail\/[^/]+\/([a-z]{32})/i,
     /\/([a-z]{32})(?:\?|$|\/)/i,
   ];
 
@@ -153,7 +153,7 @@ function extractZipFromCrx(crxBuffer: Buffer): Buffer {
 /**
  * Extract ZIP buffer to directory using AdmZip
  */
-async function extractZip(zipBuffer: Buffer, destDir: string): Promise<void> {
+function extractZip(zipBuffer: Buffer, destDir: string): void {
   const zip = new AdmZip(zipBuffer);
   zip.extractAllTo(destDir, true);
 }
@@ -164,8 +164,9 @@ async function extractZip(zipBuffer: Buffer, destDir: string): Promise<void> {
 function getExtensionName(extensionDir: string): string {
   try {
     const manifestPath = path.join(extensionDir, 'manifest.json');
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    return manifest.name || 'Unknown Extension';
+    const manifest: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    return manifest && typeof manifest === 'object' && 'name' in manifest && typeof manifest.name === 'string'
+      ? manifest.name : 'Unknown Extension';
   } catch {
     return 'Unknown Extension';
   }
@@ -206,7 +207,7 @@ export async function installExtensionFromWebStore(
     fs.mkdirSync(extensionDir, { recursive: true });
 
     // Extract ZIP to directory
-    await extractZip(zipBuffer, extensionDir);
+    extractZip(zipBuffer, extensionDir);
     console.log(`[CRX] Extracted to ${extensionDir}`);
 
     // Get extension name
