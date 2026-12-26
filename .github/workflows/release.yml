@@ -1,0 +1,36 @@
+name: Build release candidates
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm test
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run package
+      - run: node scripts/verify-package.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tilora-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            release/*.deb
+            release/*.exe
+            release/*.dmg
+            release/SHA256SUMS

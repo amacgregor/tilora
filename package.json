@@ -14,15 +14,17 @@
     "lint": "eslint src --ext .ts,.tsx",
     "lint:fix": "eslint src --ext .ts,.tsx --fix",
     "format": "prettier --write \"src/**/*.{ts,tsx,css,html}\"",
-    "clean": "rm -rf dist release",
-    "package": "npm run build && electron-builder",
-    "package:win": "npm run build && electron-builder --win",
-    "package:linux": "npm run build && electron-builder --linux",
-    "package:mac": "npm run build && electron-builder --mac",
+    "clean": "node scripts/clean.cjs --release",
+    "package": "npm run build && electron-builder --publish never",
+    "package:win": "npm run build && electron-builder --win --publish never",
+    "package:linux": "npm run build && electron-builder --linux --publish never",
+    "package:mac": "npm run build && electron-builder --mac --publish never",
     "setup:sandbox": "node scripts/setup-sandbox.cjs",
     "test": "node --test tests/*.test.cjs",
     "prestart": "npm run setup:sandbox",
-    "predev": "npm run setup:sandbox"
+    "predev": "npm run setup:sandbox",
+    "prebuild": "node scripts/clean.cjs",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [
     "browser",
@@ -30,36 +32,48 @@
     "workspace",
     "electron"
   ],
-  "author": "",
+  "author": "Allan MacGregor",
   "license": "MIT",
   "devDependencies": {
+    "@electron/asar": "3.4.1",
+    "@electron/fuses": "1.8.0",
+    "@eslint/js": "^10.0.0",
     "@types/adm-zip": "^0.5.8",
     "@types/node": "^24.0.0",
-    "@eslint/js": "^10.0.0",
-    "typescript-eslint": "^8.73.0",
     "concurrently": "^10.0.7",
     "css-loader": "^7.1.5",
     "electron": "45.4.1",
     "electron-builder": "^26.18.0",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
-    "html-webpack-plugin": "^5.6.8",
     "prettier": "^3.10.1",
     "style-loader": "^4.0.0",
     "ts-loader": "^9.6.2",
     "typescript": "~6.0.3",
+    "typescript-eslint": "^8.73.0",
     "wait-on": "^9.5.1",
     "webpack": "^5.113.0",
     "webpack-cli": "^7.3.1"
   },
   "dependencies": {
     "adm-zip": "^0.6.1",
-    "electron-chrome-extensions": "^4.10.0"
+    "electron-chrome-extensions": "4.10.0"
   },
   "overrides": {
-    "minimatch@>=7 <11.0.1": "11.0.9"
+    "minimatch@>=7 <11.0.10": "11.0.27",
+    "semver@>=7 <7.8.6": "7.8.6",
+    "tar": "8.2.1"
   },
   "engines": {
     "node": ">=22.18.0"
-  }
+  },
+  "homepage": "https://github.com/amacgregor/tilora",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/amacgregor/tilora.git"
+  },
+  "bugs": {
+    "url": "https://github.com/amacgregor/tilora/issues"
+  },
+  "desktopName": "tilora.desktop"
 }
