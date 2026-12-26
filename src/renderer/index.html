@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none';">
   <title>Tilora</title>
+  <script defer src="index.js"></script>
 </head>
 <body>
   <div id="app">
@@ -14,6 +15,7 @@
       <div class="toolbar-section workspace-section">
         <span id="profile-indicator" class="profile-indicator" title="Profile"><span id="profile-label"></span></span>
         <button id="btn-workspace" class="workspace-btn" type="button" aria-label="Choose workspace" aria-haspopup="menu" aria-expanded="false"><span id="workspace-label">Workspace 1</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+        <input id="workspace-name" type="text" aria-label="Workspace name" maxlength="80" autocomplete="off" spellcheck="false" hidden>
       </div>
       <div class="toolbar-section nav-controls">
         <button id="btn-back" title="Back" aria-label="Back" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m7 3-5 5 5 5M2 8h12"/></svg></button>
@@ -23,6 +25,13 @@
       <div class="toolbar-section url-section">
         <input type="text" id="url-bar" aria-label="Address or search" placeholder="Search or enter address" spellcheck="false" autocomplete="off" autocapitalize="off" />
       </div>
+      <button id="btn-mute" type="button" aria-label="Mute selected tile" aria-pressed="false" title="Mute selected tile (Alt+M)" disabled>
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M2 8h3l5-4v12l-5-4H2z"/>
+          <path class="sound-waves" d="M13 7a5 5 0 0 1 0 6m2-9a9 9 0 0 1 0 12"/>
+          <path class="mute-cross" d="m13 8 4 4m0-4-4 4"/>
+        </svg>
+      </button>
       <div class="toolbar-section split-controls">
         <button id="btn-split-v" title="Split Side by Side" aria-label="Split side by side"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/><path d="M8 2v12"/></svg></button>
         <button id="btn-split-h" title="Split Top and Bottom" aria-label="Split top and bottom"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/><path d="M2 8h12"/></svg></button>

@@ -14,10 +14,13 @@ export class TiloraApp {
   private editingAddress = false;
   private btnBack: HTMLButtonElement;
   private btnForward: HTMLButtonElement;
+  private btnMute: HTMLButtonElement;
   private btnReload: HTMLButtonElement;
   private btnSplitV: HTMLButtonElement;
   private btnSplitH: HTMLButtonElement;
   private btnWorkspace: HTMLButtonElement;
+  private workspaceName: HTMLInputElement;
+  private editingWorkspaceId: string | null = null;
   private profileIndicator: HTMLElement;
   private tileContainer: HTMLElement;
   private tileManager: TileManager;
@@ -35,10 +38,12 @@ export class TiloraApp {
     this.urlBar = document.getElementById('url-bar') as HTMLInputElement;
     this.btnBack = document.getElementById('btn-back') as HTMLButtonElement;
     this.btnForward = document.getElementById('btn-forward') as HTMLButtonElement;
+    this.btnMute = document.getElementById('btn-mute') as HTMLButtonElement;
     this.btnReload = document.getElementById('btn-reload') as HTMLButtonElement;
     this.btnSplitV = document.getElementById('btn-split-v') as HTMLButtonElement;
     this.btnSplitH = document.getElementById('btn-split-h') as HTMLButtonElement;
     this.btnWorkspace = document.getElementById('btn-workspace') as HTMLButtonElement;
+    this.workspaceName = document.getElementById('workspace-name') as HTMLInputElement;
     this.profileIndicator = document.getElementById('profile-indicator') as HTMLElement;
     this.tileContainer = document.getElementById('tile-container') as HTMLElement;
 
@@ -133,8 +138,7 @@ export class TiloraApp {
   /**
    * Save current state to persistence
    */
-  private async saveState(): Promise<void> {
-    const update = this.currentWorkspaceUpdate();
+  private async saveState(update = this.currentWorkspaceUpdate()): Promise<void> {
     if (!update) return;
     try {
       if (!await window.tilora.saveWorkspaces(update)) throw new Error('Workspace write failed');
@@ -161,6 +165,7 @@ export class TiloraApp {
     if (index < 0 || index >= this.appState.workspaces.length) return;
     if (index === this.activeWorkspaceIndex) return;
 
+    this.finishWorkspaceRename(true);
     const generation = ++this.switchGeneration;
     if (this.saveTimeout) clearTimeout(this.saveTimeout);
     const outgoing = this.currentWorkspaceUpdate()?.workspaces ?? [];
@@ -182,6 +187,33 @@ export class TiloraApp {
       this.updateNavButtons();
       this.scheduleSave();
     }).catch(error => console.error('Workspace restore failed', error));
+  }
+
+  private startWorkspaceRename(): void {
+    const workspace = this.appState?.workspaces[this.activeWorkspaceIndex];
+    if (!workspace || this.editingWorkspaceId) return;
+    this.editingWorkspaceId = workspace.id;
+    this.workspaceName.value = workspace.name;
+    this.btnWorkspace.hidden = true;
+    this.workspaceName.hidden = false;
+    this.workspaceName.focus();
+    this.workspaceName.select();
+  }
+
+  private finishWorkspaceRename(save: boolean): void {
+    if (!this.editingWorkspaceId) return;
+    const id = this.editingWorkspaceId;
+    this.editingWorkspaceId = null;
+    const name = this.workspaceName.value.trim();
+    this.workspaceName.hidden = true;
+    this.btnWorkspace.hidden = false;
+    const workspace = this.appState?.workspaces[this.activeWorkspaceIndex];
+    if (save && name && workspace?.id === id && workspace.name !== name) {
+      workspace.name = name;
+      this.updateWorkspaceButton();
+      // During restore, the stored workspace still has the complete tile layout.
+      void this.saveState(this.switching ? { activeWorkspaceId: id, workspaces: [workspace] } : undefined);
+    }
   }
 
   private createNewWorkspace(): void {
@@ -254,6 +286,14 @@ export class TiloraApp {
     bindMenu(menuButton, (x, y) => window.tilora.showAppMenu(x, y));
     bindMenu(this.btnWorkspace, (x, y) => window.tilora.showWorkspaceMenu(x, y));
 
+    this.workspaceName.addEventListener('blur', () => this.finishWorkspaceRename(true));
+    this.workspaceName.addEventListener('keydown', event => {
+      if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+      event.preventDefault();
+      this.finishWorkspaceRename(event.key === 'Enter');
+      this.btnWorkspace.focus();
+    });
+
     // URL bar - navigate on Enter
     this.urlBar.addEventListener('input', () => { this.editingAddress = true; });
     this.urlBar.addEventListener('blur', () => {
@@ -287,6 +327,8 @@ export class TiloraApp {
       void this.tileManager.goForward();
     });
 
+    this.btnMute.addEventListener('click', () => { void this.tileManager.toggleMute(); });
+
     this.btnReload.addEventListener('click', () => {
       void this.tileManager.reload();
     });
@@ -307,6 +349,7 @@ export class TiloraApp {
       this.switchWorkspace(index);
     });
 
+    window.tilora.onRenameWorkspace(() => this.startWorkspaceRename());
     window.tilora.onNewWorkspace(() => {
       this.createNewWorkspace();
     });
@@ -322,6 +365,8 @@ export class TiloraApp {
       this.scheduleSave();
     });
 
+    window.tilora.onToggleTileZoom(() => this.tileManager.toggleZoom());
+    window.tilora.onReopenClosedTile(() => { void this.tileManager.reopenClosedTile(); });
     window.tilora.onCloseTile(() => {
       void this.tileManager.closeTile();
       this.scheduleSave();
@@ -414,6 +459,15 @@ export class TiloraApp {
 
   private updateTileMenu(): void {
     const state = this.tileManager.getMenuState(!this.switching);
+    const playing = this.tileManager.getFocusedTile()?.isAudioPlaying;
+    const audio = state.muted ? 'muted' : playing && state.hasTile ? 'playing' : 'quiet';
+    this.btnMute.disabled = !state.hasTile;
+    if (this.btnMute.dataset.audio !== audio) {
+      this.btnMute.dataset.audio = audio;
+      this.btnMute.setAttribute('aria-pressed', String(state.muted));
+      this.btnMute.title = state.muted ? 'Unmute selected tile (Alt+M)' : 'Mute selected tile (Alt+M)';
+      this.btnMute.setAttribute('aria-description', audio === 'playing' ? 'Playing audio' : '');
+    }
     const key = JSON.stringify(state);
     if (key === this.lastMenuState) return;
     this.lastMenuState = key;

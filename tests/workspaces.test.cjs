@@ -42,10 +42,10 @@ function fixture() {
     capture() { return new Promise(resolve => captures.push(resolve)); },
   }, { get(target, key) { return target[key] ?? (fn => { events[key] = fn; return noop; }); } });
   global.window = { addEventListener: noop, removeEventListener: noop,
-    tilora: { tiles, onOpenInNewTile: noop, overlay: { enabled: false, onToggleMute: noop } } };
+    tilora: { tiles, onOpenInNewTile: noop } };
   global.document = { createElement() { const node = { style: {}, dataset: {}, appendChild: noop,
     addEventListener: noop, remove: () => nodes.delete(node) }; return node; } };
-  const container = { getBoundingClientRect: () => ({ width, height: 600 }), appendChild(node) { nodes.add(node); } };
+  const container = { toggleAttribute: noop, removeAttribute: noop, getBoundingClientRect: () => ({ width, height: 600 }), appendChild(node) { nodes.add(node); } };
   const manager = new TileManager(container);
   return { manager, events, focusRequests, created, destroyed, captures, moved, nodes, resize(w) { width = w; } };
 }
@@ -58,6 +58,21 @@ function workspace() {
   return w;
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('the focus outline follows a split and disappears when the remaining tile fills the window', async () => {
+  const f = fixture(), w = workspace();
+  await f.manager.restore(w);
+  const outline = [...f.nodes].find(node => node.className === 'pane-focus-indicator');
+  assert.equal(outline.hidden, false);
+  assert.equal(outline.style.left, '0px');
+  const midpoint = outline.style.width;
+  f.manager.focusTile('second');
+  assert.equal(outline.style.left, midpoint);
+  await f.manager.closeTile('second');
+  assert.equal(outline.hidden, true);
+  assert.equal(f.moved.at(-1).bounds.x, 0);
+  assert.equal(f.moved.at(-1).bounds.y, 0);
+});
 
 test('focused tile reports its committed URL using its stable layout ID', async () => {
   const f = fixture(), w = workspace();
@@ -222,7 +237,7 @@ test('address edits survive same-page navigation and reconcile on Escape or blur
   document.getElementById = () => button;
   let committed = 'https://example.test/watch/one';
   const app = Object.assign(Object.create(TiloraApp.prototype), {
-    urlBar: input, btnWorkspace: button, btnBack: button, btnForward: button, btnReload: button,
+    urlBar: input, workspaceName: new EventTarget(), btnWorkspace: button, btnBack: button, btnForward: button, btnReload: button, btnMute: button,
     btnSplitV: button, btnSplitH: button, editingAddress: false, scheduleSave() {}, updateNavButtons() {},
     tileManager: { getFocusedTile: () => ({ id: 'selected' }), getCurrentUrl: () => committed },
   });
@@ -240,4 +255,121 @@ test('address edits survive same-page navigation and reconcile on Escape or blur
   input.dispatchEvent(new Event('input'));
   input.dispatchEvent(new Event('blur'));
   assert.equal(input.value, committed);
+});
+
+test('zoom preserves the split, mute state, and live views across resize and stale focus events', async () => {
+  const f = fixture(), w = workspace();
+  w.tiles[0].isMuted = true;
+  await f.manager.restore(w);
+  f.manager.toggleZoom();
+  const view = f.manager.getFocusedTile().viewId;
+  assert.deepEqual(f.moved.findLast(update => update.id === view).bounds, { x: 0, y: 0, width: 800, height: 600 });
+  assert.equal(f.moved.at(-1).visible, false);
+  f.events.onFocused({ tileId: f.moved.at(-1).id });
+  assert.equal(f.manager.getFocusedTile().viewId, view);
+  assert.equal(f.manager.isFocusedTileMuted(), true);
+  f.resize(300); f.manager.updateLayout();
+  assert.equal(f.captures.length, 0);
+  assert.equal(f.manager.focusDirection('right'), false);
+  f.resize(1000); f.manager.toggleZoom();
+  assert.equal(f.moved.at(-1).visible, true);
+  assert.equal(f.manager.serialize(w.id, w.name).layout, w.layout);
+  assert.equal(f.created.length, 2);
+  assert.equal(f.destroyed.length, 0);
+});
+
+test('reopen uses workspace-local history and restores nested splits in reverse close order', async () => {
+  const f = fixture(), w = workspace();
+  w.layout.ratio = 0.58;
+  await f.manager.restore(w);
+  await f.manager.openInNewTile('https://third.example', true, 'horizontal', 'second');
+  const third = f.manager.getFocusedTile().id;
+  const before = f.manager.serialize(w.id, w.name).layout;
+  await f.manager.closeTile('second');
+  assert.equal(await f.manager.closeTile(third), true);
+  const single = f.manager.serialize(w.id, w.name);
+  await f.manager.restore(createDefaultWorkspace('Other'));
+  assert.equal(await f.manager.reopenClosedTile(), false);
+  await f.manager.restore(single);
+  assert.equal(await f.manager.reopenClosedTile(), true);
+  assert.equal(f.manager.getFocusedTile().id, third);
+  assert.equal(await f.manager.reopenClosedTile(), true);
+  assert.equal(f.manager.getFocusedTile().id, 'second');
+  assert.deepEqual(f.manager.serialize(w.id, w.name).layout, before);
+  assert.equal(f.manager.getMenuState(true).canReopen, false);
+});
+
+test('failed and superseded reopen attempts preserve history and release stray views', async () => {
+  const f = fixture(), w = workspace();
+  await f.manager.restore(w);
+  await f.manager.closeTile('second');
+  const snapshot = f.manager.serialize(w.id, w.name);
+  const create = window.tilora.tiles.create;
+  window.tilora.tiles.create = async () => ({ success: false, error: 'simulated failure' });
+  assert.equal(await f.manager.reopenClosedTile(), false);
+  let finish;
+  window.tilora.tiles.create = () => new Promise(resolve => { finish = resolve; });
+  const pending = f.manager.reopenClosedTile();
+  await tick();
+  assert.equal(await f.manager.reopenClosedTile(), false);
+  window.tilora.tiles.create = create;
+  await f.manager.restore(createDefaultWorkspace('Other'));
+  finish({ success: true, tileId: 'late-view' });
+  assert.equal(await pending, false);
+  assert(f.destroyed.includes('late-view'));
+  await f.manager.restore(snapshot);
+  assert.equal(await f.manager.reopenClosedTile(), true);
+  assert.deepEqual(f.manager.serialize(w.id, w.name).layout, w.layout);
+});
+
+test('player fullscreen follows zoom, counts sleeping siblings in a split and clears with its view', async () => {
+  const f = fixture(), split = workspace();
+  f.resize(300);
+  await f.manager.restore(split);
+  const send = (id, entering) => f.events.onFullscreen({ tileId: id, isFullscreen: entering });
+  const first = f.manager.getFocusedTile().viewId;
+  assert(f.manager.isTileSleeping('second'));
+  send(first, true);
+  assert.equal(f.moved.at(-1).borderless, false);
+  f.manager.toggleZoom();
+  assert.equal(f.moved.at(-1).borderless, true);
+  send(first, false);
+  assert.equal(f.moved.at(-1).borderless, false);
+  assert.equal(f.manager.getMenuState(true).zoomed, true);
+  send(first, true);
+  assert.equal(f.moved.at(-1).borderless, true);
+  f.manager.toggleZoom();
+  assert.equal(f.moved.at(-1).borderless, false);
+  await f.manager.closeTile('second');
+  assert.equal(f.moved.at(-1).borderless, true);
+  send(first, false);
+  assert.equal(f.moved.at(-1).borderless, false);
+  send(first, true);
+  await f.manager.restore(createDefaultWorkspace('Next'));
+  send(first, true);
+  assert.equal(f.moved.at(-1).borderless, false);
+});
+
+test('toolbar speaker follows the focused tile when only audible playback changes', async () => {
+  const f = fixture();
+  document.addEventListener = () => {};
+  const { TiloraApp } = require('../src/renderer/index.ts');
+  const speaker = { dataset: {}, setAttribute(name, value) { this[name] = value; } };
+  const app = Object.assign(Object.create(TiloraApp.prototype), { tileManager: f.manager, btnMute: speaker });
+  window.tilora.updateTileMenu = async () => {};
+  f.manager.setCallbacks({ onMenuChange: () => app.updateTileMenu() });
+  await f.manager.restore(workspace());
+  assert.equal(speaker.dataset.audio, 'quiet');
+  f.events.onAudioState({ tileId: 'view-2', isPlaying: true, isMuted: false });
+  assert.equal(speaker.dataset.audio, 'quiet');
+  f.manager.focusTile('second');
+  assert.equal(speaker.dataset.audio, 'playing');
+  f.events.onAudioState({ tileId: 'view-2', isPlaying: false, isMuted: false });
+  assert.equal(speaker.dataset.audio, 'quiet');
+  await f.manager.toggleMute();
+  assert.equal(speaker['aria-pressed'], 'true');
+  assert.equal(speaker.dataset.audio, 'muted');
+  app.switching = true;
+  app.updateTileMenu();
+  assert.equal(speaker.disabled, true);
 });

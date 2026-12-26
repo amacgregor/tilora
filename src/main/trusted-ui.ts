@@ -1,7 +1,7 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { pathToFileURL } from 'node:url';
 
-type Role = 'workspace' | 'selector' | 'overlay';
+type Role = 'workspace' | 'selector';
 const pages = new WeakMap<WebContents, { role: Role; url: string }>();
 
 export function registerPage(window: BrowserWindow, role: Role, file: string): void {

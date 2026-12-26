@@ -8,10 +8,10 @@ import { configureSitePermissions } from './site-permissions';
  */
 
 import { WebContentsView, BrowserWindow, session } from 'electron';
-import { Module } from 'node:module';
 import type {
   Bounds,
   NavigationStateUpdate,
+  BoundsUpdate,
   AudioStateUpdate,
   ErrorUpdate,
   FaviconUpdate,
@@ -21,10 +21,9 @@ import { DEFAULT_PREFERENCES, TILE_LIFECYCLE, WINDOW_CONFIG } from '@shared/cons
 import { getProfilePartition } from '@shared/profile';
 import { DEFAULT_PROFILE_ID } from '@shared/workspace';
 
-// Extension registration callback type
-type ExtensionCallback = {
+// Native tile lifecycle callbacks
+type TileCallback = {
   onTileCreated?: (tileId: string, windowId: string) => void;
-  onTileDestroyed?: (tileId: string) => void;
   onTileFocused?: (tileId: string) => void;
 };
 
@@ -35,6 +34,7 @@ type TileContextMenuHandler = (window: BrowserWindow, view: WebContentsView, vie
  * Internal representation of a managed tile view
  */
 interface ManagedTileView {
+  htmlFullscreen: boolean;
   id: string;
   view: WebContentsView;
   windowId: string;
@@ -45,24 +45,22 @@ interface ManagedTileView {
   isLoading: boolean;
 }
 
-// Check if we're on Linux - need injected CSS indicators instead of overlay
 export function allowedTileUrl(url: string): boolean {
   const parsed = URL.parse(url);
   return parsed?.protocol === 'https:' || parsed?.protocol === 'http:' || url === 'about:blank';
 }
 
-const isLinux = process.platform === 'linux';
-
 /**
  * Manages WebContentsView instances for all windows
  */
 export class TileViewManager {
+  private readonly guardedSessions = new WeakSet<Electron.Session>();
+  private readonly viewIds = new WeakMap<Electron.WebContents, string>();
   private views: Map<string, ManagedTileView> = new Map();
   private windowViews: Map<string, Set<string>> = new Map(); // windowId -> tileIds
   private lastFocusedId: Map<string, string> = new Map(); // windowId -> tileId
   private contextMenuHandler?: TileContextMenuHandler;
-  private extensionCallbacks: ExtensionCallback = {};
-  private extensionPreload: string | undefined;
+  private tileCallbacks: TileCallback = {};
 
   // Window to profile mapping for per-profile sessions
   private windowProfiles: Map<string, string> = new Map(); // windowId -> profileId
@@ -94,20 +92,20 @@ export class TileViewManager {
     const profileId = this.getWindowProfile(windowId);
     const partition = getProfilePartition(profileId);
     const profileSession = session.fromPartition(partition);
+    if (!this.guardedSessions.has(profileSession)) {
+      // Browser-initiated navigations can bypass will-navigate.
+      profileSession.webRequest.onBeforeRequest({
+        urls: ['<all_urls>'], excludeUrls: ['http://*/*', 'https://*/*'], types: ['mainFrame'],
+      }, (details, respond) => respond({ cancel: !!details.webContents &&
+        this.viewIds.has(details.webContents) && !allowedTileUrl(details.url) }));
+      this.guardedSessions.add(profileSession);
+    }
     configureSitePermissions(profileSession, contents => {
       const id = this.findTileByWebContents(contents);
       const tile = id && this.views.get(id);
       return tile ? this.getWindow(tile.windowId) : null;
     }, __dirname);
     return profileSession;
-  }
-
-  /**
-   * Get session (legacy - uses default profile)
-   * @deprecated Use getSessionForWindow instead
-   */
-  getSession(): Electron.Session {
-    return session.fromPartition(getProfilePartition(DEFAULT_PROFILE_ID));
   }
 
   /**
@@ -129,8 +127,8 @@ export class TileViewManager {
         contextIsolation: true,
         sandbox: true,
         focusOnNavigation: false,
+        disableHtmlFullscreenWindowResize: true,
         session: this.getSessionForWindow(windowId),
-        preload: this.extensionPreload,
       },
     });
 
@@ -139,6 +137,7 @@ export class TileViewManager {
     view.webContents.setMaxListeners(25);
 
     const managedView: ManagedTileView = {
+      htmlFullscreen: false,
       id,
       view,
       windowId,
@@ -150,6 +149,7 @@ export class TileViewManager {
     };
 
     this.views.set(id, managedView);
+    this.viewIds.set(view.webContents, id);
 
     // Track views per window
     if (!this.windowViews.has(windowId)) {
@@ -170,8 +170,8 @@ export class TileViewManager {
     // Notify renderer
     window.webContents.send(IPC_CHANNELS.TILE_VIEW_CREATED, { tileId: id, success: true });
 
-    // Notify extension system
-    this.extensionCallbacks.onTileCreated?.(id, windowId);
+    // Notify tile observers
+    this.tileCallbacks.onTileCreated?.(id, windowId);
 
     return id;
   }
@@ -182,9 +182,6 @@ export class TileViewManager {
   destroyView(id: string): boolean {
     const managedView = this.views.get(id);
     if (!managedView) return false;
-
-    // Notify extension system before destroying
-    this.extensionCallbacks.onTileDestroyed?.(id);
 
     const window = this.getWindow(managedView.windowId);
     if (window && !window.isDestroyed()) {
@@ -197,6 +194,7 @@ export class TileViewManager {
     }
 
     // Remove from tracking
+    this.viewIds.delete(managedView.view.webContents);
     this.views.delete(id);
     this.windowViews.get(managedView.windowId)?.delete(id);
 
@@ -226,14 +224,16 @@ export class TileViewManager {
   /**
    * Set bounds for a single tile
    */
-  setBounds(id: string, bounds: Bounds): boolean {
+  setBounds(id: string, bounds: Bounds, borderless = false): boolean {
     const managedView = this.views.get(id);
     if (!managedView) return false;
 
     managedView.bounds = bounds;
+    const hideChrome = borderless && managedView.htmlFullscreen;
+    // The renderer measures the content area after showing or hiding its toolbar.
     managedView.view.setBounds({
       x: Math.round(bounds.x),
-      y: Math.round(bounds.y + WINDOW_CONFIG.toolbarHeight),
+      y: Math.round(bounds.y + (hideChrome ? 0 : WINDOW_CONFIG.toolbarHeight)),
       width: Math.round(bounds.width),
       height: Math.round(bounds.height),
     });
@@ -244,9 +244,10 @@ export class TileViewManager {
   /**
    * Batch set bounds for multiple tiles (more efficient)
    */
-  batchSetBounds(updates: Array<{ id: string; bounds: Bounds }>): void {
+  batchSetBounds(updates: BoundsUpdate[]): void {
     for (const update of updates) {
-      this.setBounds(update.id, update.bounds);
+      this.setBounds(update.id, update.bounds, update.borderless);
+      if (update.visible !== undefined) this.views.get(update.id)?.view.setVisible(update.visible);
     }
   }
 
@@ -333,9 +334,6 @@ export class TileViewManager {
     managedView.isMuted = muted;
     managedView.view.webContents.setAudioMuted(muted);
 
-    // Update audio indicator (Linux only)
-    void this.updateAudioIndicator(id, managedView.isAudioPlaying, muted);
-
     // Notify renderer
     this.emitAudioState(managedView);
 
@@ -368,13 +366,11 @@ export class TileViewManager {
     const previous = this.lastFocusedId.get(windowId);
     if (previous === id) return;
     this.lastFocusedId.set(windowId, id);
-    if (previous) void this.updateFocusIndicator(previous, false);
-    void this.updateFocusIndicator(id, true);
     const window = this.getWindow(windowId);
     if (window && !window.isDestroyed()) {
       window.webContents.send(IPC_CHANNELS.TILE_VIEW_FOCUSED, { tileId: id });
     }
-    this.extensionCallbacks.onTileFocused?.(id);
+    this.tileCallbacks.onTileFocused?.(id);
   }
 
   /**
@@ -430,12 +426,7 @@ export class TileViewManager {
    * Find tile ID by WebContents
    */
   findTileByWebContents(webContents: Electron.WebContents): string | null {
-    for (const [id, view] of this.views) {
-      if (view.view.webContents === webContents) {
-        return id;
-      }
-    }
-    return null;
+    return this.viewIds.get(webContents) ?? null;
   }
 
   /**
@@ -535,17 +526,9 @@ export class TileViewManager {
       }
     });
 
-    // Audio events
-    webContents.on('media-started-playing', () => {
-      managedView.isAudioPlaying = true;
+    webContents.on('audio-state-changed', ({ audible }) => {
+      managedView.isAudioPlaying = audible;
       this.emitAudioState(managedView);
-      void this.updateAudioIndicator(id, true, managedView.isMuted);
-    });
-
-    webContents.on('media-paused', () => {
-      managedView.isAudioPlaying = false;
-      this.emitAudioState(managedView);
-      void this.updateAudioIndicator(id, false, managedView.isMuted);
     });
 
     // Focus detection - track when this view gets focused
@@ -599,56 +582,19 @@ export class TileViewManager {
       return { action: 'deny' };
     });
 
-    // Keep HTML fullscreen inside the tile.
-    webContents.on('enter-html-full-screen', () => {
+    const setHtmlFullscreen = (active: boolean): void => {
+      if (managedView.htmlFullscreen === active) return;
+      managedView.htmlFullscreen = active;
       const window = this.getWindow(windowId);
       if (window && !window.isDestroyed()) {
-        // Prevent window fullscreen
-        setImmediate(() => {
-          if (window.isFullScreen()) {
-            window.setFullScreen(false);
-          }
-        });
-
-        // Force view to stay within its bounds
-        const bounds = managedView.bounds;
-        view.setBounds({
-          x: Math.round(bounds.x),
-          y: Math.round(bounds.y + WINDOW_CONFIG.toolbarHeight),
-          width: Math.round(bounds.width),
-          height: Math.round(bounds.height),
-        });
-
-        window.webContents.send(IPC_CHANNELS.TILE_VIEW_FULLSCREEN, { tileId: id, isFullscreen: true });
+        window.webContents.send(IPC_CHANNELS.TILE_VIEW_FULLSCREEN, { tileId: id, isFullscreen: active });
       }
-    });
+    };
+    webContents.on('enter-html-full-screen', () => setHtmlFullscreen(true));
+    webContents.on('leave-html-full-screen', () => setHtmlFullscreen(false));
+    webContents.on('did-navigate', () => setHtmlFullscreen(false));
+    webContents.on('render-process-gone', () => setHtmlFullscreen(false));
 
-    webContents.on('leave-html-full-screen', () => {
-      const window = this.getWindow(windowId);
-      if (window && !window.isDestroyed()) {
-        // Re-apply bounds
-        const bounds = managedView.bounds;
-        view.setBounds({
-          x: Math.round(bounds.x),
-          y: Math.round(bounds.y + WINDOW_CONFIG.toolbarHeight),
-          width: Math.round(bounds.width),
-          height: Math.round(bounds.height),
-        });
-
-        window.webContents.send(IPC_CHANNELS.TILE_VIEW_FULLSCREEN, { tileId: id, isFullscreen: false });
-      }
-    });
-
-    if (isLinux) {
-      webContents.ipc.on(IPC_CHANNELS.TILE_VIEW_INDICATOR_CLICK, event => {
-        if (event.senderFrame === webContents.mainFrame && managedView.isAudioPlaying) {
-          this.setMuted(id, !managedView.isMuted);
-        }
-      });
-      webContents.on('dom-ready', () => {
-        if (this.lastFocusedId.get(windowId) === id) void this.updateFocusIndicator(id, true);
-      });
-    }
   }
 
   /**
@@ -689,121 +635,15 @@ export class TileViewManager {
   }
 
   /**
-   * Set callbacks for extension integration
+   * Set native tile lifecycle callbacks
    */
-  setExtensionCallbacks(callbacks: ExtensionCallback): void {
-    this.extensionCallbacks = callbacks;
-    this.extensionPreload = undefined;
-    if (!callbacks.onTileCreated) return;
-
-    try {
-      this.extensionPreload = Module.createRequire(__filename).resolve('electron-chrome-extensions/preload');
-    } catch {
-      console.warn('[TileViewManager] Could not resolve extension preload script');
-    }
+  setTileCallbacks(callbacks: TileCallback): void {
+    this.tileCallbacks = callbacks;
   }
 
   private getWindow(windowId: string): BrowserWindow | null {
     return this.windowGetter?.(windowId) || null;
   }
-
-  /**
-   * Update focus indicator for a tile (Linux only - uses injected CSS)
-   */
-  async updateFocusIndicator(id: string, isFocused: boolean): Promise<void> {
-    if (!isLinux) return; // Only needed on Linux
-
-    const managedView = this.views.get(id);
-    if (!managedView) return;
-
-    const webContents = managedView.view.webContents;
-    if (webContents.isDestroyed()) return;
-
-    // Use JavaScript to add/remove a style element (more reliable than insertCSS)
-    const script = `
-      (function() {
-        const styleId = '__tilora_focus_style';
-        let style = document.getElementById(styleId);
-
-        if (${!isFocused}) {
-          // Remove focus border
-          if (style) style.remove();
-          return;
-        }
-
-        // Add focus border
-        if (!style) {
-          style = document.createElement('style');
-          style.id = styleId;
-          document.head.appendChild(style);
-        }
-        style.textContent = \`
-          html::after {
-            content: '';
-            position: fixed;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            border: 1px solid #0078d4;
-            pointer-events: none;
-            z-index: 2147483647;
-            box-sizing: border-box;
-          }
-        \`;
-      })();
-    `;
-
-    try {
-      await webContents.executeJavaScriptInIsolatedWorld(1001, [{ code: script }]);
-    } catch {
-      // Ignore errors
-    }
-  }
-
-  /**
-   * Update audio indicator for a tile (Linux only - uses injected element)
-   */
-  async updateAudioIndicator(id: string, isPlaying: boolean, isMuted: boolean): Promise<void> {
-    if (!isLinux) return; // Only needed on Linux
-
-    const managedView = this.views.get(id);
-    if (!managedView) return;
-
-    const webContents = managedView.view.webContents;
-    if (webContents.isDestroyed()) return;
-
-    // Script to add/update/remove audio indicator - using simple text
-    const script = `
-      (function() {
-        const indicatorId = '__tilora_audio_indicator';
-        let indicator = document.getElementById(indicatorId);
-
-        if (!${isPlaying}) {
-          if (indicator) indicator.remove();
-          return;
-        }
-
-        if (!indicator) {
-          indicator = document.createElement('div');
-          indicator.id = indicatorId;
-          indicator.style.cssText = 'position:fixed;top:8px;right:8px;background:rgba(0,0,0,0.85);border-radius:6px;padding:8px 14px;cursor:pointer;font-family:system-ui,sans-serif;font-size:13px;font-weight:500;color:white;z-index:2147483647;user-select:none;box-shadow:0 2px 8px rgba(0,0,0,0.3);';
-          indicator.onmouseenter = function() { this.style.background = 'rgba(0,0,0,0.95)'; };
-          indicator.onmouseleave = function() { this.style.background = 'rgba(0,0,0,0.85)'; };
-          document.body.appendChild(indicator);
-        }
-
-        indicator.textContent = ${isMuted} ? '[x] Unmute' : '[*] Mute';
-      })();
-    `;
-
-    try {
-      await webContents.executeJavaScriptInIsolatedWorld(1001, [{ code: script }]);
-    } catch {
-      // Ignore errors
-    }
-  }
-
 
 }
 

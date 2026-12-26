@@ -62,6 +62,7 @@ export function showProfileSelector(parentWindow?: BrowserWindow): Promise<strin
         preload: path.join(__dirname, 'profile-selector-preload.js'),
         nodeIntegration: false,
         contextIsolation: true,
+        sandbox: true,
       },
     });
     selectorWindow = window;

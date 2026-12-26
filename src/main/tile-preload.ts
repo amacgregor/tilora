@@ -1,13 +1,7 @@
+import { enableShortsAutoScroll } from './shorts-playback';
+import { isYouTubeDesktop } from '@shared/youtube-shorts';
 import { ipcRenderer } from 'electron';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
-
-if (process.isMainFrame && process.platform === 'linux') {
-  document.addEventListener('click', event => {
-    if (event.isTrusted && event.target instanceof Element && event.target.id === '__tilora_audio_indicator') {
-      ipcRenderer.send(IPC_CHANNELS.TILE_VIEW_INDICATOR_CLICK);
-    }
-  }, true);
-}
 
 // Let Chromium build its native hit-test data, even on players that supply a
 // custom menu. Shift + right-click explicitly hands the event to the site.
@@ -30,3 +24,11 @@ ipcRenderer.on(IPC_CHANNELS.TILE_MEDIA_PLAYBACK, (_event, play: boolean) => {
   if (play) void media.play().catch(() => {});
   else media.pause();
 });
+
+if (process.isMainFrame && isYouTubeDesktop(location.origin)) {
+  let disable: (() => void) | undefined;
+  ipcRenderer.on(IPC_CHANNELS.YOUTUBE_SHORTS_AUTO_SCROLL, (_event, enabled: boolean) => {
+    if (enabled && !disable) disable = enableShortsAutoScroll();
+    else if (!enabled && disable) { disable(); disable = undefined; }
+  });
+}

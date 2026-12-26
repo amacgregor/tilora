@@ -3,49 +3,13 @@
  */
 
 export const IPC_CHANNELS = {
-  // Navigation
-  NAVIGATE_TO: 'navigate-to',
-  NAVIGATE_BACK: 'navigate-back',
-  NAVIGATE_FORWARD: 'navigate-forward',
-  RELOAD: 'reload',
-  NAVIGATION_STATE_CHANGED: 'navigation-state-changed',
-
-  // Tile management
-  CREATE_TILE: 'create-tile',
-  CLOSE_TILE: 'close-tile',
-  FOCUS_TILE: 'focus-tile',
-  TILE_UPDATED: 'tile-updated',
-
-  // Layout
-  SPLIT_TILE: 'split-tile',
-  RESIZE_SPLIT: 'resize-split',
-  SWAP_TILES: 'swap-tiles',
-  LAYOUT_CHANGED: 'layout-changed',
-
   // Workspace
-  CREATE_WORKSPACE: 'create-workspace',
-  SWITCH_WORKSPACE: 'switch-workspace',
-  DELETE_WORKSPACE: 'delete-workspace',
-  RENAME_WORKSPACE: 'rename-workspace',
-  WORKSPACE_CHANGED: 'workspace-changed',
-  WORKSPACES_LIST: 'workspaces-list',
   TILE_MENU_STATE: 'app:tile-menu-state',
   APP_SHOW_MENU: 'app:show-menu',
   WORKSPACE_SHOW_MENU: 'workspace:show-menu',
 
-  // Audio
-  TOGGLE_MUTE: 'toggle-mute',
-  MUTE_ALL_EXCEPT: 'mute-all-except',
-  AUDIO_STATE_CHANGED: 'audio-state-changed',
-
-  // App state
-  GET_STATE: 'get-state',
-  STATE_CHANGED: 'state-changed',
-  SAVE_STATE: 'save-state',
-
   // Window
-  WINDOW_RESIZED: 'window-resized',
-  GET_WINDOW_BOUNDS: 'get-window-bounds',
+  PANE_FOCUS_COLOR: 'pane:focus-color',
 
   // Tile Views (WebContentsView-based) - Renderer -> Main
   TILE_VIEW_CREATE: 'tile-view:create',
@@ -64,22 +28,14 @@ export const IPC_CHANNELS = {
   TILE_VIEW_CREATED: 'tile-view:created',
   TILE_VIEW_NAVIGATION_STATE: 'tile-view:navigation-state',
   TILE_VIEW_TITLE_UPDATED: 'tile-view:title-updated',
-  TILE_VIEW_INDICATOR_CLICK: 'tile-view:indicator-click',
   TILE_VIEW_AUDIO_STATE: 'tile-view:audio-state',
   TILE_VIEW_LOAD_ERROR: 'tile-view:load-error',
   TILE_CONTEXT_COMMAND: 'tile-view:context-command',
+  YOUTUBE_SHORTS_AUTO_SCROLL: 'youtube-shorts:auto-scroll',
   TILE_MEDIA_PLAYBACK: 'tile-view:media-playback',
   TILE_VIEW_FOCUSED: 'tile-view:focused',
   TILE_VIEW_FULLSCREEN: 'tile-view:fullscreen',
   TILE_VIEW_FAVICON: 'tile-view:favicon',
-
-  // Overlay window
-  OVERLAY_UPDATE_TILES: 'overlay:update-tiles',
-  OVERLAY_TOGGLE_MUTE: 'overlay:toggle-mute',
-
-  // Extension registration control (for workspace switching)
-  EXTENSION_PAUSE_REGISTRATION: 'extension:pause-registration',
-  EXTENSION_RESUME_REGISTRATION: 'extension:resume-registration',
 
   // Profile management
   PROFILE_LIST: 'profile:list',
@@ -91,7 +47,6 @@ export const IPC_CHANNELS = {
   PROFILE_SET_DEFAULT: 'profile:set-default',
 
   // Profile selector dialog
-  PROFILE_SHOW_SELECTOR: 'profile:show-selector',
   PROFILE_SELECTOR_RESULT: 'profile:selector-result',
   PROFILE_SELECTOR_RESIZE: 'profile:selector-resize',
 

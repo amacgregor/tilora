@@ -33,6 +33,8 @@ export interface CreateTileResponse {
  * Single bounds update for a tile
  */
 export interface BoundsUpdate {
+  borderless?: boolean;
+  visible?: boolean;
   id: string;
   bounds: Bounds;
 }
@@ -124,7 +126,7 @@ export interface SnapshotResponse {
 }
 
 export type TileContextAction =
-  | { action: 'solo' | 'split-vertical' | 'split-horizontal' | 'close' }
+  | { action: 'solo' | 'split-vertical' | 'split-horizontal' | 'close' | 'zoom' | 'reopen' }
   | { action: 'open-link'; url: string };
 
 export type TileContextCommand = TileContextAction & { viewId: string };

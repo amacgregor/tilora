@@ -1,3 +1,10 @@
+import { prefersH264, setH264 } from './site-permissions';
+import { sendShortsPreference } from './youtube-shorts';
+import { isShortsPath, isYouTubeDesktop } from '@shared/youtube-shorts';
+import { KEEPER_ID } from './crx-downloader';
+import { profileManager } from './profile-manager';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions } from 'electron';
 import { MENU_DIRECTIONS, type TileMenuState } from '@shared/workspace';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
@@ -11,7 +18,7 @@ import { handleUI } from './trusted-ui';
 type Item = MenuItemConstructorOptions;
 const separator: Item = { type: 'separator' };
 const emptyState: TileMenuState = {
-  hasTile: false, multipleTiles: false, muted: false, loading: false,
+  hasTile: false, multipleTiles: false, zoomed: false, canReopen: false, muted: false, loading: false,
   canGoBack: false, canGoForward: false, neighbors: [], resizeDirections: [],
 };
 const states = new WeakMap<BrowserWindow, TileMenuState>();
@@ -24,143 +31,76 @@ function menuAction(action: () => Promise<void>): () => void {
   return () => { void action().catch(error => console.error('Menu action failed', error)); };
 }
 
-function extensionItems(): Item[] {
-  return [
-    {
-      label: 'Install from Chrome Web Store...',
-      click: menuAction(async () => {
-        // Show input dialog for extension URL/ID
-        const focused = BrowserWindow.getFocusedWindow();
-        if (!focused) return;
+function shortsMenuItem(context: WindowContext): Item {
+  const profileId = context.profileId;
+  return { label: 'Auto-scroll YouTube Shorts', type: 'checkbox',
+    checked: profileManager.getProfile(profileId)?.shortsAutoScroll === true,
+    click: item => {
+      profileManager.updateProfile(profileId, { shortsAutoScroll: item.checked });
+      for (const owner of windowManager.getAllWindows()) {
+        if (owner.profileId !== profileId) continue;
+        for (const tile of tileViewManager.getViewsForWindow(owner.id)) sendShortsPreference(tile.view.webContents, profileId);
+      }
+      refreshApplicationMenu();
+    } };
+}
 
-        // Use a prompt-like approach with showMessageBox isn't ideal
-        // Instead, we'll use the clipboard or a simple approach
-        const { response } = await dialog.showMessageBox(focused, {
-          type: 'question',
-          buttons: ['Cancel', 'Install from Clipboard'],
-          defaultId: 1,
-          title: 'Install Extension',
-          message: 'Copy a Chrome Web Store extension URL to your clipboard, then click "Install from Clipboard".',
-          detail: 'Example: https://chromewebstore.google.com/detail/keeper-password-manager/bfogiafebfohielmmehodmfbbebbbpei',
-        });
-
-        if (response === 1) {
-          const { clipboard } = await import('electron');
-          const clipboardText = (await clipboard.readText()).trim();
-
-          if (!clipboardText) {
-            await dialog.showMessageBox(focused, {
-              type: 'error',
-              title: 'No URL',
-              message: 'Clipboard is empty. Please copy a Chrome Web Store URL first.',
-            });
-            return;
-          }
-
-          // Show progress
-          const progressWindow = new BrowserWindow({
-            width: 350,
-            height: 120,
-            parent: focused,
-            modal: true,
-            show: false,
-            frame: false,
-            resizable: false,
-            webPreferences: { nodeIntegration: false, contextIsolation: true },
-          });
-          await progressWindow.loadURL(`data:text/html,
-            <html>
-            <body style="font-family: system-ui; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; background: #2d2d2d; color: white;">
-              <div style="text-align: center;">
-                <div style="font-size: 14px; margin-bottom: 10px;">Installing extension...</div>
-                <div style="font-size: 12px; color: #888;">Please wait</div>
-              </div>
-            </body>
-            </html>
-          `);
-          progressWindow.show();
-
-          try {
-            const { installExtensionFromWebStore } = await import('./crx-downloader');
-            const result = await installExtensionFromWebStore(clipboardText);
-            progressWindow.close();
-
-            if (result.success && result.path) {
-              // Load the extension
-              const ext = await extensionManager.loadExtension(result.path);
-              await dialog.showMessageBox(focused, {
-                type: 'info',
-                title: 'Extension Installed',
-                message: `Successfully installed: ${ext?.name || result.name}`,
-                detail: 'The extension is now active. You may need to reload tiles for content scripts to take effect.',
-              });
-            } else {
-              await dialog.showMessageBox(focused, {
-                type: 'error',
-                title: 'Installation Failed',
-                message: result.error || 'Unknown error occurred',
-              });
-            }
-          } catch (err) {
-            progressWindow.close();
-            await dialog.showMessageBox(focused, {
-              type: 'error',
-              title: 'Installation Failed',
-              message: err instanceof Error ? err.message : 'Unknown error',
-            });
-          }
-        }
-      }),
-    },
-    {
-      label: 'Load from Folder...',
-      click: menuAction(async () => {
-        const result = await dialog.showOpenDialog({
-          properties: ['openDirectory'],
-          title: 'Select Extension Folder',
-          message: 'Choose a folder containing a Chrome extension (with manifest.json)',
-        });
-        const selectedPath = result.filePaths[0];
-        if (!result.canceled && selectedPath) {
-          const ext = await extensionManager.loadExtension(selectedPath);
-          if (ext) {
-            await dialog.showMessageBox({
-              type: 'info',
-              title: 'Extension Loaded',
-              message: `Successfully loaded: ${ext.name}`,
-            });
-          } else {
-            await dialog.showMessageBox({
-              type: 'error',
-              title: 'Failed to Load',
-              message: 'Could not load extension. Make sure the folder contains a valid manifest.json',
-            });
-          }
-        }
-      }),
-    },
-    { type: 'separator' },
-    {
-      label: 'View Loaded Extensions',
-      click: menuAction(async () => {
-        const extensions = extensionManager.getLoadedExtensions();
-        if (extensions.length === 0) {
-          await dialog.showMessageBox({
-            type: 'info',
-            title: 'No Extensions',
-            message: 'No extensions are currently loaded.\n\nUse "Install from Chrome Web Store" or "Load from Folder" to add extensions.',
-          });
-        } else {
-          const extList = extensions.map(e => `• ${e.name} (${e.version || 'unknown version'})`).join('\n');
-          await dialog.showMessageBox({
-            type: 'info',
-            title: 'Loaded Extensions',
-            message: `${extensions.length} extension(s) loaded:\n\n${extList}`,
-          });
-        }
-      }),
-    },
-  ];
+function extensionItems(context: WindowContext): Item[] {
+  const win = context.window;
+  const profile = profileManager.getProfile(context.profileId)?.name ?? context.profileId;
+  const entries = extensionManager.list(context);
+  const busy = extensionManager.isBusy(context);
+  const hasKeeper = entries.some(entry => entry.id === KEEPER_ID);
+  function action(label: string, run: () => void | Promise<void>): Item {
+    return { label, enabled: !busy, click: menuAction(async () => {
+      try { await run(); } catch (error) {
+        if (!win.isDestroyed()) await dialog.showMessageBox(win, { type: 'error', message: label,
+          detail: error instanceof Error ? error.message : 'Extension operation failed' });
+      }
+    }) };
+  }
+  async function confirm(message: string, detail: string, button: string): Promise<boolean> {
+    return (await dialog.showMessageBox(win, { type: 'question', message, detail,
+      buttons: ['Cancel', button], defaultId: 0, cancelId: 0 })).response === 1;
+  }
+  async function install(folder?: string): Promise<void> {
+    const currentVersion = folder ? undefined : extensionManager.loaded(context, KEEPER_ID)?.version;
+    const ext = await extensionManager.install(context, folder);
+    if (!win.isDestroyed()) await dialog.showMessageBox(win, { type: 'info', message: currentVersion === ext.version ? 'Keeper is up to date' : ext.name + ' ' + ext.version,
+      detail: currentVersion === ext.version ? 'Version ' + ext.version + ' is installed in ' + profile + '.' :
+        'Enabled in ' + profile + '. Reload already-open tiles to activate the extension on those pages.' });
+  }
+  const items: Item[] = [];
+  for (const entry of entries) {
+    const ext = extensionManager.loaded(context, entry.id);
+    const name = entry.id === KEEPER_ID ? 'Keeper' : ext?.name ?? path.basename(entry.path);
+    if (ext && extensionManager.launchPage(ext)) items.push(action('Open ' + name, () => { extensionManager.open(context, ext); }));
+    if (entry.id === KEEPER_ID) items.push(action('Check for Keeper Update…', () => install()));
+    items.push(action('Remove ' + name + '…', async () => {
+      if (await confirm('Remove ' + name + ' from ' + profile + '?', 'This removes the extension from this profile.', 'Remove')) {
+        await extensionManager.remove(context, entry.id);
+      }
+    }), separator);
+  }
+  if (busy) items.push({ label: 'Updating extensions…', enabled: false });
+  if (!hasKeeper) items.push(action('Install Keeper Password Manager…', async () => {
+    if (await confirm('Install Keeper in ' + profile + '?',
+      'Tilora downloads the signed Keeper extension from the Chrome Web Store. Keeper can read and change sites you visit, including sign-in forms.', 'Install')) await install();
+  }));
+  items.push(action('Load Unpacked Extension…', async () => {
+    const chosen = await dialog.showOpenDialog(win, { title: 'Choose an extension folder', properties: ['openDirectory'] });
+    const folder = chosen.filePaths[0];
+    if (chosen.canceled || !folder) return;
+    const manifest = JSON.parse(await fs.readFile(path.join(folder, 'manifest.json'), 'utf8')) as {
+      permissions?: string[]; host_permissions?: string[]; content_scripts?: { matches?: string[] }[];
+    };
+    const permissions = [...new Set([...(manifest.permissions ?? []), ...(manifest.host_permissions ?? []),
+      ...(manifest.content_scripts ?? []).flatMap(script => script.matches ?? [])])];
+    const detail = [folder, 'Load only extensions you trust. The selected folder supplies the code each time Tilora starts.',
+      'Requested access: ' + (permissions.join(', ') || 'None listed')].join('\n\n');
+    if (await confirm('Load this extension in ' + profile + '?', detail, 'Load')) await install(folder);
+  }));
+  return items;
 }
 
 function command(context: WindowContext | null, label: string, id: string, accelerator: string): Item {
@@ -184,21 +124,30 @@ function workspaceItems(context: WindowContext | null): Item[] {
     };
   });
   if (items.length) items.push(separator);
+  items.push({ id: 'rename-workspace', label: 'Rename Workspace…', enabled: !!context?.appState.workspaces.length,
+    click: () => {
+      if (!context || context.window.isDestroyed()) return;
+      context.window.webContents.focus();
+      context.window.webContents.send('rename-workspace');
+    },
+  });
   items.push({ ...command(context, 'New Workspace', 'new-workspace', 'CmdOrCtrl+T'), enabled: !!context });
   return items;
 }
 
-function tileActions(context: WindowContext | null, state: TileMenuState): { mute: Item; solo: Item; close: Item } {
+function tileActions(context: WindowContext | null, state: TileMenuState, fixed: boolean) {
   return {
-    mute: { ...command(context, state.muted ? 'Unmute This Tile' : 'Mute This Tile', 'toggle-mute', 'Alt+M'), enabled: state.hasTile },
+    mute: { ...command(context, fixed ? 'Toggle Tile Mute' : state.muted ? 'Unmute This Tile' : 'Mute This Tile', 'toggle-mute', 'Alt+M'), enabled: state.hasTile },
     solo: { ...command(context, 'Unmute Only This Tile', 'mute-all-except-focused', 'Alt+Shift+M'), enabled: state.hasTile },
+    zoom: { ...command(context, fixed ? 'Toggle Tile Zoom' : state.zoomed ? 'Restore Split' : 'Zoom Tile', 'toggle-tile-zoom', 'CmdOrCtrl+Shift+Enter'), enabled: state.multipleTiles },
+    reopen: { ...command(context, 'Reopen Closed Tile', 'reopen-closed-tile', 'CmdOrCtrl+Shift+T'), enabled: state.canReopen },
     close: { ...command(context, 'Close Tile', 'close-tile', 'CmdOrCtrl+W'), enabled: state.multipleTiles },
   };
 }
 
 function menuTemplate(context: WindowContext | null, state: TileMenuState, surface: 'toolbar' | 'menubar'): Item[] {
   const window = context?.window;
-  const { mute, solo, close } = tileActions(context, state);
+  const { mute, solo, close, zoom, reopen } = tileActions(context, state, surface === 'menubar');
   const split = [
     command(context, 'Split Side by Side', 'split-vertical', 'CmdOrCtrl+D'),
     command(context, 'Split Top and Bottom', 'split-horizontal', 'CmdOrCtrl+Shift+D'),
@@ -215,10 +164,10 @@ function menuTemplate(context: WindowContext | null, state: TileMenuState, surfa
     label: 'Close Window', accelerator: 'CmdOrCtrl+Shift+W', enabled: !!window, click: () => window?.close(),
   };
   const fullscreen: Item = { role: 'togglefullscreen' };
-  const inspect: Item = {
+  const inspect: Item[] = app.isPackaged ? [] : [{
     label: 'Inspect Tilora Interface', accelerator: 'F12', enabled: !!window,
     click: () => window?.webContents.toggleDevTools(),
-  };
+  }];
   const edit: Item = { label: 'Edit', submenu: [
     { role: 'undo' }, { role: 'redo' }, separator, { role: 'cut' },
     { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' },
@@ -226,15 +175,18 @@ function menuTemplate(context: WindowContext | null, state: TileMenuState, surfa
   const navigate: Item = { label: 'Navigate', submenu: [
     command(context, 'Back', 'go-back', 'Alt+Left'),
     command(context, 'Forward', 'go-forward', 'Alt+Right'),
-    command(context, state.loading ? 'Stop Loading' : 'Reload Tile', 'reload-tile', 'CmdOrCtrl+R'),
+    command(context, surface === 'menubar' ? 'Reload or Stop Tile' : state.loading ? 'Stop Loading' : 'Reload Tile', 'reload-tile', 'CmdOrCtrl+R'),
     separator,
     { label: 'Focus Address Bar', accelerator: 'CmdOrCtrl+L', enabled: !!window, click: () => {
       window?.webContents.focus();
       window?.webContents.send('focus-url-bar');
     } },
+    ...(context ? [separator, shortsMenuItem(context)] : []),
+    { label: 'Prefer H.264 on YouTube', type: 'checkbox', checked: prefersH264(),
+      click: item => { setH264(item.checked); refreshApplicationMenu(); } },
   ] };
   const workspaces: Item = { label: 'Workspaces', submenu: workspaceItems(context) };
-  const extensions: Item[] = extensionManager.isEnabled() ? [{ label: 'Extensions', submenu: extensionItems() }] : [];
+  const extensions: Item[] = context ? [{ label: 'Extensions', submenu: extensionItems(context) }] : [];
   const windowItems: Item[] = [{ role: 'minimize' }];
   if (process.platform === 'darwin') {
     windowItems.push({ role: 'zoom' }, separator, { role: 'front' });
@@ -271,10 +223,10 @@ function menuTemplate(context: WindowContext | null, state: TileMenuState, surfa
     }
     return [
       ...audio, separator,
-      ...split, { label: 'Arrange Tiles', submenu: arrange, enabled: arrange.length > 0 }, close, separator,
+      ...split, zoom, { label: 'Arrange Tiles', submenu: arrange, enabled: arrange.length > 0 }, close, reopen, separator,
       workspaces, navigate, edit, ...extensions,
       { label: 'Window', submenu: [
-        newWindow, separator, fullscreen, ...windowItems, separator, inspect, separator, closeWindow, { role: 'quit' },
+        newWindow, separator, fullscreen, ...windowItems, ...inspect, separator, closeWindow, { role: 'quit' },
       ] },
     ];
   }
@@ -282,8 +234,8 @@ function menuTemplate(context: WindowContext | null, state: TileMenuState, surfa
   const file: Item[] = [newWindow, closeWindow];
   if (process.platform !== 'darwin') file.push(separator, { role: 'quit' });
   const template: Item[] = [
-    { label: 'File', submenu: file }, edit, { label: 'View', submenu: [fullscreen, separator, inspect] },
-    { label: 'Tiles', submenu: [...split, close, separator, ...directionGroups] },
+    { label: 'File', submenu: file }, edit, { label: 'View', submenu: [fullscreen, ...inspect] },
+    { label: 'Tiles', submenu: [...split, zoom, close, reopen, separator, ...directionGroups] },
     navigate, workspaces, { label: 'Audio', submenu: audio }, ...extensions,
     { label: 'Window', submenu: windowItems },
   ];
@@ -299,6 +251,8 @@ function applyAvailability(menu: Menu, state: TileMenuState): void {
   for (const id of ['split-vertical', 'split-horizontal', 'reload-tile', 'toggle-mute', 'mute-all-except-focused', 'unmute-all']) {
     enable(id, state.hasTile);
   }
+  enable('toggle-tile-zoom', state.multipleTiles);
+  enable('reopen-closed-tile', state.canReopen);
   enable('close-tile', state.multipleTiles);
   enable('go-back', state.canGoBack);
   enable('go-forward', state.canGoForward);
@@ -313,7 +267,7 @@ export function refreshApplicationMenu(): void {
   const context = windowManager.getFocusedWindow();
   const state = context ? states.get(context.window) ?? emptyState : emptyState;
   const key = JSON.stringify([context?.id, context?.window.isMaximized(), context?.appState.activeWorkspaceId,
-    context?.appState.workspaces.map(w => [w.id, w.name]), state.muted, state.loading]);
+    context?.appState.workspaces.map(w => [w.id, w.name]), context && profileManager.getProfile(context.profileId)?.shortsAutoScroll === true, prefersH264()]);
   if (key !== structureKey) {
     applicationMenu = Menu.buildFromTemplate(menuTemplate(context, state, 'menubar'));
     applyAvailability(applicationMenu, state);
@@ -333,8 +287,12 @@ function popup(menu: Menu, window: BrowserWindow, x: number, y: number): Promise
 }
 
 export function setupMenus(): void {
+  extensionManager.setMenuRefresh(() => { structureKey = ''; refreshApplicationMenu(); });
   tileViewManager.setContextMenuHandler((window, view, id, params) => {
-    showTileContextMenu(window, view, id, params, states.get(window)?.multipleTiles ?? false);
+    const url = URL.parse(view.webContents.getURL());
+    const owner = windowManager.getWindowByBrowserWindow(window);
+    const shorts = owner && url && isYouTubeDesktop(url.origin) && isShortsPath(url.pathname) ? shortsMenuItem(owner) : undefined;
+    showTileContextMenu(window, view, id, params, states.get(window) ?? emptyState, shorts);
   });
   refreshApplicationMenu();
   app.on('browser-window-focus', refreshApplicationMenu);

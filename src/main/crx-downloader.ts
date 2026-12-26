@@ -1,226 +1,48 @@
-/**
- * CRX Downloader - Downloads and extracts Chrome extensions from the Web Store
- */
-
 import { app, net } from 'electron';
-import * as fs from 'fs';
-import * as path from 'path';
-import AdmZip from 'adm-zip';
+import { createWriteStream, promises as fs } from 'node:fs';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { Worker } from 'node:worker_threads';
 
-// Chrome version to report (affects which extension version we get)
-const CHROME_VERSION = '120.0.0.0';
+export const KEEPER_ID = 'bfogiafebfohielmmehodmfbbebbbpei';
 
-// CRX download URL template
-const CRX_URL_TEMPLATE =
-  'https://clients2.google.com/service/update2/crx?response=redirect&prodversion={VERSION}&acceptformat=crx2,crx3&x=id%3D{ID}%26uc';
-
-/**
- * Extract extension ID from various URL formats
- */
-export function extractExtensionId(input: string): string | null {
-  // If it's already just an ID (32 lowercase letters)
-  if (/^[a-z]{32}$/.test(input)) {
-    return input;
-  }
-
-  // Try to extract from Chrome Web Store URL
-  // Format: https://chromewebstore.google.com/detail/extension-name/extensionid
-  // or: https://chrome.google.com/webstore/detail/extension-name/extensionid
-  const patterns = [
-    /chromewebstore\.google\.com\/detail\/[^/]+\/([a-z]{32})/i,
-    /chrome\.google\.com\/webstore\/detail\/[^/]+\/([a-z]{32})/i,
-    /\/([a-z]{32})(?:\?|$|\/)/i,
-  ];
-
-  for (const pattern of patterns) {
-    const match = input.match(pattern);
-    if (match && match[1]) {
-      return match[1].toLowerCase();
-    }
-  }
-
-  return null;
-}
-
-/**
- * Download CRX file from Chrome Web Store
- */
-async function downloadCrx(extensionId: string): Promise<Buffer> {
-  const url = CRX_URL_TEMPLATE
-    .replace('{VERSION}', CHROME_VERSION)
-    .replace('{ID}', extensionId);
-
-  return new Promise((resolve, reject) => {
-    const request = net.request(url);
-    const chunks: Buffer[] = [];
-
-    request.on('response', (response) => {
-      if (response.statusCode === 204) {
-        reject(new Error('Extension not found or not available'));
-        return;
+export async function downloadKeeper(root: string): Promise<string> {
+  await fs.mkdir(root, { recursive: true, mode: 0o700 });
+  const temp = await fs.mkdtemp(path.join(root, '.install-'));
+  try {
+    const url = new URL('https://clients2.google.com/service/update2/crx');
+    url.search = new URLSearchParams({ response: 'redirect', prodversion: process.versions.chrome,
+      acceptformat: 'crx3', x: 'id=' + KEEPER_ID + '&uc' }).toString();
+    const response = await net.fetch(url.href, { credentials: 'omit', signal: AbortSignal.timeout(180000) });
+    if (!response.ok || !response.body || (response.url && !response.url.startsWith('https:'))) throw new Error('Keeper download failed (HTTP ' + response.status + ')');
+    const file = path.join(temp, 'package.crx');
+    await pipeline(Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]), async function* (source: AsyncIterable<Buffer>) {
+      let size = 0;
+      for await (const chunk of source) {
+        size += chunk.length;
+        if (size > 256 * 1024 ** 2) throw new Error('Extension download is too large');
+        yield chunk;
       }
-
-      if (response.statusCode !== 200) {
-        // Handle redirects
-        const location = response.headers['location'];
-        if (location && (response.statusCode === 301 || response.statusCode === 302)) {
-          // Follow redirect
-          const redirectUrl = Array.isArray(location) ? location[0] : location;
-          if (!redirectUrl) {
-            reject(new Error('Invalid redirect URL'));
-            return;
-          }
-          const redirectRequest = net.request(redirectUrl);
-          const redirectChunks: Buffer[] = [];
-
-          redirectRequest.on('response', (redirectResponse) => {
-            if (redirectResponse.statusCode !== 200) {
-              reject(new Error(`Failed to download extension: HTTP ${redirectResponse.statusCode}`));
-              return;
-            }
-
-            redirectResponse.on('data', (chunk) => {
-              redirectChunks.push(chunk);
-            });
-
-            redirectResponse.on('end', () => {
-              resolve(Buffer.concat(redirectChunks));
-            });
-
-            redirectResponse.on('error', reject);
-          });
-
-          redirectRequest.on('error', reject);
-          redirectRequest.end();
-          return;
-        }
-
-        reject(new Error(`Failed to download extension: HTTP ${response.statusCode}`));
-        return;
-      }
-
-      response.on('data', (chunk) => {
-        chunks.push(chunk);
-      });
-
-      response.on('end', () => {
-        resolve(Buffer.concat(chunks));
-      });
-
-      response.on('error', reject);
+    }, createWriteStream(file, { flags: 'wx', mode: 0o600 }));
+    const dest = path.join(temp, 'unpacked');
+    const version = await new Promise<string>((resolve, reject) => {
+      const workerPath = app.isPackaged
+        ? path.join(process.resourcesPath, 'app.asar.unpacked', 'dist', 'main', 'crx-worker.js')
+        : path.join(__dirname, 'crx-worker.js');
+      const worker = new Worker(workerPath, { workerData: { file, dest, id: KEEPER_ID } });
+      worker.once('message', resolve);
+      worker.once('error', reject);
+      worker.once('exit', code => reject(new Error('Extension unpacker exited (' + code + ')')));
     });
-
-    request.on('error', reject);
-    request.end();
-  });
-}
-
-/**
- * Extract ZIP content from CRX buffer
- * CRX3 format:
- * - 4 bytes: "Cr24" magic number
- * - 4 bytes: version (3)
- * - 4 bytes: header length
- * - header (protobuf)
- * - ZIP archive
- */
-function extractZipFromCrx(crxBuffer: Buffer): Buffer {
-  // Check magic number
-  const magic = crxBuffer.slice(0, 4).toString('utf8');
-  if (magic !== 'Cr24') {
-    throw new Error('Invalid CRX file: bad magic number');
-  }
-
-  // Get version
-  const version = crxBuffer.readUInt32LE(4);
-
-  if (version === 3) {
-    // CRX3 format
-    const headerLength = crxBuffer.readUInt32LE(8);
-    const zipStart = 12 + headerLength;
-    return crxBuffer.slice(zipStart);
-  } else if (version === 2) {
-    // CRX2 format (legacy)
-    const pubKeyLength = crxBuffer.readUInt32LE(8);
-    const sigLength = crxBuffer.readUInt32LE(12);
-    const zipStart = 16 + pubKeyLength + sigLength;
-    return crxBuffer.slice(zipStart);
-  } else {
-    throw new Error(`Unsupported CRX version: ${version}`);
-  }
-}
-
-/**
- * Extract ZIP buffer to directory using AdmZip
- */
-function extractZip(zipBuffer: Buffer, destDir: string): void {
-  const zip = new AdmZip(zipBuffer);
-  zip.extractAllTo(destDir, true);
-}
-
-/**
- * Get extension name from manifest
- */
-function getExtensionName(extensionDir: string): string {
-  try {
-    const manifestPath = path.join(extensionDir, 'manifest.json');
-    const manifest: unknown = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    return manifest && typeof manifest === 'object' && 'name' in manifest && typeof manifest.name === 'string'
-      ? manifest.name : 'Unknown Extension';
-  } catch {
-    return 'Unknown Extension';
-  }
-}
-
-/**
- * Download and install extension from Chrome Web Store
- */
-export async function installExtensionFromWebStore(
-  extensionIdOrUrl: string
-): Promise<{ success: boolean; name?: string; error?: string; path?: string }> {
-  // Extract extension ID
-  const extensionId = extractExtensionId(extensionIdOrUrl);
-  if (!extensionId) {
-    return { success: false, error: 'Invalid extension ID or URL' };
-  }
-
-  const extensionsDir = path.join(app.getPath('userData'), 'extensions');
-  const extensionDir = path.join(extensionsDir, extensionId);
-
-  // Check if already installed
-  if (fs.existsSync(extensionDir)) {
-    const name = getExtensionName(extensionDir);
-    return { success: false, error: `Extension "${name}" is already installed` };
-  }
-
-  try {
-    // Download CRX
-    console.log(`[CRX] Downloading extension ${extensionId}...`);
-    const crxBuffer = await downloadCrx(extensionId);
-    console.log(`[CRX] Downloaded ${crxBuffer.length} bytes`);
-
-    // Extract ZIP from CRX
-    const zipBuffer = extractZipFromCrx(crxBuffer);
-    console.log(`[CRX] Extracted ZIP: ${zipBuffer.length} bytes`);
-
-    // Create extension directory
-    fs.mkdirSync(extensionDir, { recursive: true });
-
-    // Extract ZIP to directory
-    extractZip(zipBuffer, extensionDir);
-    console.log(`[CRX] Extracted to ${extensionDir}`);
-
-    // Get extension name
-    const name = getExtensionName(extensionDir);
-
-    return { success: true, name, path: extensionDir };
-  } catch (error) {
-    // Clean up on failure
-    if (fs.existsSync(extensionDir)) {
-      fs.rmSync(extensionDir, { recursive: true, force: true });
+    const target = path.join(root, KEEPER_ID, version);
+    await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+    try { await fs.rename(dest, target); }
+    catch (error) {
+      if (!['ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
     }
-
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return { success: false, error: message };
+    return target;
+  } finally {
+    await fs.rm(temp, { recursive: true, force: true });
   }
 }

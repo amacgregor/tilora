@@ -14,7 +14,6 @@ import type {
   TileContextCommand,
   SnapshotResponse,
 } from '@shared/tile-ipc';
-import type { OverlayUpdatePayload } from '@shared/overlay-types';
 
 /**
  * Helper to create IPC listener
@@ -52,18 +51,11 @@ const api = {
   // Persistence
   loadAppState: async (): Promise<AppState> =>
     ipcRenderer.invoke('load-app-state') as Promise<AppState>,
-  saveAppState: async (state: AppState): Promise<boolean> =>
-    ipcRenderer.invoke('save-app-state', state) as Promise<boolean>,
-
   flushWorkspaces: (update: WorkspaceUpdate): void => {
     ipcRenderer.sendSync('flush-workspaces', update);
   },
   saveWorkspaces: (update: WorkspaceUpdate): Promise<boolean> =>
     ipcRenderer.invoke('save-workspaces', update) as Promise<boolean>,
-
-  // Fullscreen control
-  exitWindowFullscreen: async (): Promise<void> =>
-    ipcRenderer.invoke('exit-window-fullscreen') as Promise<void>,
 
   // Workspace switching
   showAppMenu: (x: number, y: number): Promise<void> =>
@@ -77,11 +69,14 @@ const api = {
     ipcRenderer.on('switch-workspace', handler);
     return (): void => { ipcRenderer.removeListener('switch-workspace', handler); };
   },
+  onRenameWorkspace: createListener('rename-workspace'),
   onNewWorkspace: createListener('new-workspace'),
 
   // Listen for commands from main process menu
   onSplitVertical: createListener('split-vertical'),
   onSplitHorizontal: createListener('split-horizontal'),
+  onToggleTileZoom: createListener('toggle-tile-zoom'),
+  onReopenClosedTile: createListener('reopen-closed-tile'),
   onCloseTile: createListener('close-tile'),
   onFocusUrlBar: createListener('focus-url-bar'),
   onReloadTile: createListener('reload-tile'),
@@ -112,9 +107,12 @@ const api = {
   onUnmuteAll: createListener('unmute-all'),
 
   // Open link in new tile (middle-click, Alt+middle-click for horizontal)
-  onOpenInNewTile: (callback: (data: { url: string; focusNew: boolean; splitHorizontal?: boolean }) => void): (() => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, data: { url: string; focusNew: boolean; splitHorizontal?: boolean }): void => {
-      callback(data);
+  onOpenInNewTile: (callback: (data: { url: string; focusNew: boolean; splitHorizontal?: boolean }) => Promise<string | undefined>): (() => void) => {
+    const handler = (event: Electron.IpcRendererEvent, data: { url: string; focusNew: boolean; splitHorizontal?: boolean }): void => {
+      const port = event.ports[0];
+      void Promise.resolve().then(() => callback(data)).then(
+        id => port?.postMessage(id ?? null), () => port?.postMessage(null),
+      ).finally(() => port?.close());
     };
     ipcRenderer.on('open-in-new-tile', handler);
     return (): void => { ipcRenderer.removeListener('open-in-new-tile', handler); };
@@ -171,31 +169,6 @@ const api = {
     onCreated: createTypedListener<CreateTileResponse>(IPC_CHANNELS.TILE_VIEW_CREATED),
   },
 
-  // Overlay API
-  overlay: {
-    enabled: process.platform !== 'linux',
-    updateTiles: async (payload: OverlayUpdatePayload): Promise<void> =>
-      ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_UPDATE_TILES, payload) as Promise<void>,
-
-    onToggleMute: (callback: (tileId: string) => void): (() => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, tileId: string): void => {
-        callback(tileId);
-      };
-      ipcRenderer.on(IPC_CHANNELS.OVERLAY_TOGGLE_MUTE, handler);
-      return (): void => {
-        ipcRenderer.removeListener(IPC_CHANNELS.OVERLAY_TOGGLE_MUTE, handler);
-      };
-    },
-  },
-
-  // Extension registration control (for workspace switching)
-  extensions: {
-    pauseRegistration: async (): Promise<void> =>
-      ipcRenderer.invoke(IPC_CHANNELS.EXTENSION_PAUSE_REGISTRATION) as Promise<void>,
-    resumeRegistration: async (): Promise<void> =>
-      ipcRenderer.invoke(IPC_CHANNELS.EXTENSION_RESUME_REGISTRATION) as Promise<void>,
-  },
-
   // Profile management
   profiles: {
     list: async () =>
@@ -212,5 +185,9 @@ const api = {
       ipcRenderer.invoke(IPC_CHANNELS.PROFILE_SET_DEFAULT, profileId) as Promise<boolean>,
   },
 };
+
+ipcRenderer.on(IPC_CHANNELS.PANE_FOCUS_COLOR, (_event, color: string) => {
+  document.documentElement?.style.setProperty('--pane-focus-color', color);
+});
 
 contextBridge.exposeInMainWorld('tilora', api);

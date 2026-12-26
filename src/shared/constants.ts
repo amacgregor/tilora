@@ -23,7 +23,6 @@ export const WINDOW_CONFIG = {
 export const LAYOUT_CONFIG = {
   tileInset: 1,
   borderWidth: 1,
-  focusBorderWidth: 2,
   resizeHandleSize: 8,
   defaultSplitRatio: 0.5,
 };
@@ -42,7 +41,6 @@ export const TILE_LIFECYCLE = {
 
 export const COLORS = {
   border: '#3a3a3a',
-  focusBorder: '#0078d4',
   background: '#1e1e1e',
   surface: '#252526',
   text: '#cccccc',

@@ -262,6 +262,43 @@ export function findParentSplit(
   return findParentSplit(root.second, tileId, root);
 }
 
+export interface ClosedTilePosition {
+  leaf: LeafNode;
+  splitId: string;
+  siblingId: string;
+  first: boolean;
+  direction: SplitDirection;
+  ratio: number;
+}
+
+export function getTilePosition(root: LayoutNode, tileId: string): ClosedTilePosition | null {
+  const parent = findParentSplit(root, tileId);
+  if (!parent) return null;
+  const first = parent.first.type === 'leaf' && parent.first.tileId === tileId;
+  const leaf = first ? parent.first : parent.second;
+  if (leaf.type !== 'leaf') return null;
+  return { leaf, first, splitId: parent.id, siblingId: (first ? parent.second : parent.first).id,
+    direction: parent.direction, ratio: parent.ratio };
+}
+
+export function restoreTilePosition(root: LayoutNode, position: ClosedTilePosition, focusedTileId: string): LayoutNode {
+  function insert(node: LayoutNode, anchorId: string): LayoutNode | null {
+    if (node.id === anchorId) {
+      return { type: 'split', id: position.splitId, direction: position.direction, ratio: position.ratio,
+        first: position.first ? position.leaf : node, second: position.first ? node : position.leaf };
+    }
+    if (node.type === 'leaf') return null;
+    const first = insert(node.first, anchorId);
+    if (first) return { ...node, first };
+    const second = insert(node.second, anchorId);
+    return second && { ...node, second };
+  }
+  const restored = insert(root, position.siblingId);
+  if (restored) return restored;
+  const fallback = findNodeByTileId(root, focusedTileId) ?? root;
+  return insert(root, fallback.id)!;
+}
+
 export type Direction = 'left' | 'right' | 'up' | 'down';
 
 /**

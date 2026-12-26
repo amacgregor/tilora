@@ -1,3 +1,4 @@
+import { extensionManager } from './extension-manager';
 import { handleUI } from './trusted-ui';
 /**
  * IPC Bridge for Tile View operations
@@ -41,13 +42,14 @@ export function registerTileIpcHandlers(): void {
   // Create tile
   handleUI(
     IPC_CHANNELS.TILE_VIEW_CREATE,
-    (event, request: CreateTileRequest): CreateTileResponse => {
+    async (event, request: CreateTileRequest): Promise<CreateTileResponse> => {
       try {
         const windowId = getWindowId(event);
         if (!windowId) {
           return { tileId: '', success: false, error: 'Window not found' };
         }
 
+        await extensionManager.prepare(windowId);
         const tileId = tileViewManager.createView(windowId, request.url);
         return { tileId, success: true };
       } catch (error) {
@@ -69,7 +71,9 @@ export function registerTileIpcHandlers(): void {
   handleUI(
     IPC_CHANNELS.TILE_VIEW_SET_BOUNDS,
     (event, updates: BoundsUpdate[]): void => {
-      if (Array.isArray(updates) && updates.every(({ id, bounds }) => owns(event, id) &&
+      if (Array.isArray(updates) && updates.every(({ id, bounds, visible, borderless }) => owns(event, id) &&
+        (borderless === undefined || typeof borderless === 'boolean') &&
+        (visible === undefined || typeof visible === 'boolean') &&
         bounds && [bounds.x, bounds.y, bounds.width, bounds.height].every(n => Number.isInteger(n) && Math.abs(n) <= maxCoordinate) &&
         bounds.width >= 0 && bounds.height >= 0)) tileViewManager.batchSetBounds(updates);
     }

@@ -15,7 +15,6 @@ import type {
   TileContextCommand,
   SnapshotResponse,
 } from '../../shared/tile-ipc';
-import type { OverlayUpdatePayload } from '../../shared/overlay-types';
 
 /**
  * Tile Views API for WebContentsView-based tiles
@@ -60,20 +59,20 @@ interface TiloraAPI {
   loadAppState: () => Promise<AppState>;
   flushWorkspaces: (update: WorkspaceUpdate) => void;
   saveWorkspaces: (update: WorkspaceUpdate) => Promise<boolean>;
-  saveAppState: (state: AppState) => Promise<boolean>;
 
-  // Fullscreen control
-  exitWindowFullscreen: () => Promise<void>;
 
   // Workspace switching
   showAppMenu: (x: number, y: number) => Promise<void>;
   updateTileMenu: (state: TileMenuState) => Promise<void>;
   showWorkspaceMenu: (x: number, y: number) => Promise<void>;
   onSwitchWorkspace: (callback: (index: number) => void) => () => void;
+  onRenameWorkspace: (callback: () => void) => () => void;
   onNewWorkspace: (callback: () => void) => () => void;
 
   onSplitVertical: (callback: () => void) => () => void;
   onSplitHorizontal: (callback: () => void) => () => void;
+  onToggleTileZoom: (callback: () => void) => () => void;
+  onReopenClosedTile: (callback: () => void) => () => void;
   onCloseTile: (callback: () => void) => () => void;
   onFocusUrlBar: (callback: () => void) => () => void;
   onReloadTile: (callback: () => void) => () => void;
@@ -104,27 +103,13 @@ interface TiloraAPI {
   onUnmuteAll: (callback: () => void) => () => void;
 
   // Open link in new tile (middle-click, Alt+middle-click for horizontal)
-  onOpenInNewTile: (callback: (data: { url: string; focusNew: boolean; splitHorizontal?: boolean }) => void) => () => void;
+  onOpenInNewTile: (callback: (data: { url: string; focusNew: boolean; splitHorizontal?: boolean }) => Promise<string | undefined>) => () => void;
 
   // Tile Views API (WebContentsView-based)
   tiles: TilesAPI;
 
-  // Overlay API
-  overlay: OverlayAPI;
-
-  // Extension registration control (for workspace switching)
-  extensions: ExtensionsAPI;
-
   // Profile management
   profiles: ProfilesAPI;
-}
-
-/**
- * Extensions API for controlling extension registration
- */
-interface ExtensionsAPI {
-  pauseRegistration: () => Promise<void>;
-  resumeRegistration: () => Promise<void>;
 }
 
 /**
@@ -147,15 +132,6 @@ interface ProfilesAPI {
   update: (profileId: string, updates: { name?: string; color?: string }) => Promise<Profile | null>;
   delete: (profileId: string) => Promise<boolean>;
   setDefault: (profileId: string) => Promise<boolean>;
-}
-
-/**
- * Overlay API for transparent overlay window
- */
-interface OverlayAPI {
-  enabled: boolean;
-  updateTiles: (payload: OverlayUpdatePayload) => Promise<void>;
-  onToggleMute: (callback: (tileId: string) => void) => () => void;
 }
 
 declare global {

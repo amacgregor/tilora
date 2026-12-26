@@ -4,11 +4,12 @@ const path = require('path');
 const mainConfig = {
   devtool: false,
   mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
-  entry: './src/main/index.ts',
+  entry: './src/main/bootstrap.ts',
   target: 'electron-main',
-  externals: { 'adm-zip': 'commonjs adm-zip', 'electron-chrome-extensions': 'commonjs electron-chrome-extensions' },
+  externals: { 'adm-zip': 'commonjs adm-zip' },
   module: {
     rules: [
+      { test: file => file === require.resolve('electron-chrome-extensions'), loader: require.resolve('./scripts/extension-router.cjs') },
       {
         test: /\.ts$/,
         use: 'ts-loader',
@@ -19,6 +20,7 @@ const mainConfig = {
   resolve: {
     extensions: ['.ts', '.js'],
     alias: {
+      'electron-chrome-extensions$': require.resolve('electron-chrome-extensions'),
       '@shared': path.resolve(__dirname, 'src/shared'),
       '@main': path.resolve(__dirname, 'src/main'),
     },
@@ -57,38 +59,6 @@ const preloadConfig = {
   },
   output: {
     filename: 'preload.js',
-    path: path.resolve(__dirname, 'dist/main'),
-  },
-  node: {
-    __dirname: false,
-    __filename: false,
-  },
-};
-
-// Overlay preload script configuration
-const overlayPreloadConfig = {
-  devtool: false,
-  mode: process.env.NODE_ENV === 'production' ? 'production' : 'development',
-  entry: './src/main/overlay-preload.ts',
-  target: 'electron-preload',
-  module: {
-    rules: [
-      {
-        test: /\.ts$/,
-        use: 'ts-loader',
-        exclude: /node_modules/,
-      },
-    ],
-  },
-  resolve: {
-    extensions: ['.ts', '.js'],
-    alias: {
-      '@shared': path.resolve(__dirname, 'src/shared'),
-      '@main': path.resolve(__dirname, 'src/main'),
-    },
-  },
-  output: {
-    filename: 'overlay-preload.js',
     path: path.resolve(__dirname, 'dist/main'),
   },
   node: {
@@ -141,4 +111,9 @@ const youtubeH264PreloadConfig = {
   output: { ...preloadConfig.output, filename: 'youtube-h264-preload.js' },
 };
 
-module.exports = [mainConfig, preloadConfig, overlayPreloadConfig, profileSelectorPreloadConfig, tilePreloadConfig, youtubeH264PreloadConfig];
+const crxWorker = { ...mainConfig, externals: {}, entry: './src/main/crx-worker.ts', output: { ...mainConfig.output, filename: 'crx-worker.js' } };
+const keeperPrivacy = { ...preloadConfig, entry: './src/main/keeper-privacy-preload.ts', output: { ...preloadConfig.output, filename: 'keeper-privacy-preload.js' } };
+
+const extensionFrame = { ...preloadConfig, entry: './src/main/extension-frame-preload.ts', output: { ...preloadConfig.output, filename: 'extension-frame-preload.js' } };
+
+module.exports = [mainConfig, crxWorker, keeperPrivacy, extensionFrame, preloadConfig, profileSelectorPreloadConfig, tilePreloadConfig, youtubeH264PreloadConfig];

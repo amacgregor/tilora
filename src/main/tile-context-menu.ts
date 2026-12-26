@@ -1,10 +1,12 @@
+import { extensionManager } from './extension-manager';
 import { clipboard, Menu, type BrowserWindow, type ContextMenuParams, type MenuItemConstructorOptions, type WebContentsView } from 'electron';
 import { IPC_CHANNELS } from '@shared/ipc-channels';
+import type { TileMenuState } from '@shared/workspace';
 import type { TileContextAction } from '@shared/tile-ipc';
 import { allowedTileUrl, tileViewManager } from './tile-view-manager';
 
 export function showTileContextMenu(window: BrowserWindow, view: WebContentsView, viewId: string,
-  params: ContextMenuParams | undefined, multipleTiles: boolean): void {
+  params: ContextMenuParams | undefined, state: TileMenuState, shorts?: MenuItemConstructorOptions): void {
   const contents = view.webContents;
   const frame = params ? params.frame : contents.focusedFrame;
   if (!frame || frame.isDestroyed()) return;
@@ -63,16 +65,21 @@ export function showTileContextMenu(window: BrowserWindow, view: WebContentsView
     }
   }
 
+  if (shorts) { items.push(shorts); separate(); }
   const muted = contents.isAudioMuted();
   add(muted ? 'Unmute This Tile' : 'Mute This Tile', () => { tileViewManager.setMuted(viewId, !muted); });
   add('Unmute Only This Tile', () => send({ action: 'solo' }));
   separate();
   add('Split Side by Side', () => send({ action: 'split-vertical' }));
   add('Split Top and Bottom', () => send({ action: 'split-horizontal' }));
-  add('Close Tile', () => send({ action: 'close' }), multipleTiles);
+  add(state.zoomed ? 'Restore Split' : 'Zoom Tile', () => send({ action: 'zoom' }), state.multipleTiles);
+  add('Close Tile', () => send({ action: 'close' }), state.multipleTiles);
+  add('Reopen Closed Tile', () => send({ action: 'reopen' }), state.canReopen);
 
   // A menu belongs to the document and native view where it was opened.
-  const menu = Menu.buildFromTemplate(items);
+  const extensions = params ? extensionManager.contextItems(contents, params) : [];
+  if (extensions.length) separate();
+  const menu = Menu.buildFromTemplate([...items, ...extensions]);
   const dismiss = (): void => {
     valid = false;
     if (!window.isDestroyed()) menu.closePopup(window);

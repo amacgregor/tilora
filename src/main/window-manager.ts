@@ -1,22 +1,22 @@
+import { IPC_CHANNELS } from '@shared/ipc-channels';
 import { registerPage } from './trusted-ui';
 /**
  * WindowManager - Manages multiple application windows
  * Each window has its own isolated set of workspaces
  */
 
-import { BrowserWindow, screen } from 'electron';
+import { app, BrowserWindow, screen } from 'electron';
 import * as path from 'path';
 import { APP_NAME, WINDOW_CONFIG } from '@shared/constants';
 import {
   loadAppState,
   saveAppState,
   registerWindow,
+  saveInitialState,
   deleteWindowState,
   getAllWindowIds,
 } from './persistence';
-import { generateWindowId, AppState, WindowGeometry, DEFAULT_PROFILE_ID } from '@shared/workspace';
-import { overlayManager } from './overlay-manager';
-import type { OverlayUpdatePayload } from '@shared/overlay-types';
+import { createDefaultAppState, generateWindowId, type AppState, type WindowGeometry, DEFAULT_PROFILE_ID } from '@shared/workspace';
 import { tileViewManager } from './tile-view-manager';
 import { profileManager } from './profile-manager';
 
@@ -35,15 +35,19 @@ export interface WindowContext {
  */
 export class WindowManager {
   private windows: Map<string, WindowContext> = new Map();
-  private geometrySaveTimers: Map<string, NodeJS.Timeout> = new Map();
-  private onMenuCommand: ((channel: string, ...args: unknown[]) => void) | null = null;
+  private paneColor = 'Highlight';
 
-  /**
-   * Set a callback for menu commands that should be sent to renderer
-   */
-  setMenuCommandHandler(handler: (channel: string, ...args: unknown[]) => void): void {
-    this.onMenuCommand = handler;
+  setPaneColor(color: string): void {
+    this.paneColor = color;
+    for (const { window } of this.windows.values()) this.sendPaneColor(window);
   }
+
+  private sendPaneColor(window: BrowserWindow, active = window.isFocused()): void {
+    if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.PANE_FOCUS_COLOR, active ? this.paneColor : 'transparent');
+  }
+
+  private geometrySaveTimers: Map<string, NodeJS.Timeout> = new Map();
+  private readonly contexts = new WeakMap<BrowserWindow, WindowContext>();
 
   /**
    * Create a new window
@@ -53,20 +57,14 @@ export class WindowManager {
    */
   createWindow(windowId?: string, profileId?: string): WindowContext {
     const id = windowId || generateWindowId();
-    const appState = loadAppState(id);
-
-    // New windows use the configured default; restored windows keep their saved profile.
-    const resolvedProfileId = profileId || (
-      windowId ? appState.profileId : profileManager.getDefaultProfile().id
-    );
-
-    // Ensure profile exists
-    const profile = profileManager.ensureProfile(resolvedProfileId);
-
-    // Update appState with resolved profileId if different
-    if (appState.profileId !== profile.id) {
+    const appState = windowId ? loadAppState(windowId) : createDefaultAppState(id);
+    const profile = windowId ? profileManager.getProfile(appState.profileId) :
+      profileId ? profileManager.getProfile(profileId) : profileManager.getDefaultProfile();
+    if (!profile) throw new Error('Window profile is unavailable');
+    if (!windowId) {
       appState.profileId = profile.id;
-      void saveAppState(appState);
+      if (!saveInitialState(appState)) throw new Error('Initial window write failed');
+      registerWindow(id);
     }
 
     // Determine window geometry
@@ -86,6 +84,7 @@ export class WindowManager {
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
+        devTools: !app.isPackaged,
         sandbox: true,
         preload: path.join(__dirname, 'preload.js'),
       },
@@ -113,19 +112,14 @@ export class WindowManager {
       window.maximize();
     }
 
+    window.on('focus', () => this.sendPaneColor(window, true));
+    window.on('blur', () => this.sendPaneColor(window, false));
+    window.webContents.on('dom-ready', () => this.sendPaneColor(window));
+
     // Load the renderer
     const rendererPath = path.join(__dirname, '../renderer/index.html');
     registerPage(window, 'workspace', rendererPath);
     void window.loadFile(rendererPath);
-
-    // Prevent HTML5 fullscreen from webviews taking over the entire screen
-    window.webContents.on('enter-html-full-screen', () => {
-      if (!window.isDestroyed()) {
-        setImmediate(() => {
-          window?.setFullScreen(false);
-        });
-      }
-    });
 
     // Save geometry on move/resize (debounced)
     window.on('move', () => this.debouncedSaveGeometry(id));
@@ -141,9 +135,6 @@ export class WindowManager {
       this.saveWindowGeometry(id);
     });
 
-    // Register window in persistence
-    registerWindow(id);
-
     // Create and store context
     const context: WindowContext = {
       id,
@@ -153,11 +144,7 @@ export class WindowManager {
     };
 
     this.windows.set(id, context);
-
-    // Create overlay window for this window
-    window.once('ready-to-show', () => {
-      overlayManager.createOverlay(id, window);
-    });
+    this.contexts.set(window, context);
 
     return context;
   }
@@ -183,12 +170,7 @@ export class WindowManager {
    * Get window context by BrowserWindow instance
    */
   getWindowByBrowserWindow(bw: BrowserWindow): WindowContext | undefined {
-    for (const context of this.windows.values()) {
-      if (context.window === bw) {
-        return context;
-      }
-    }
-    return undefined;
+    return this.contexts.get(bw);
   }
 
   /**
@@ -237,28 +219,21 @@ export class WindowManager {
   }
 
   /**
-   * Update overlay tiles for a window
-   */
-  updateOverlayTiles(windowId: string, payload: OverlayUpdatePayload): void {
-    overlayManager.updateTiles(windowId, payload);
-  }
-
-  /**
    * Restore all windows from persistence
    * Called on app startup
    */
-  restoreAllWindows(): void {
-    const windowIds = getAllWindowIds();
-
-    if (windowIds.length === 0) {
-      // No saved windows, create a new one
-      this.createWindow();
-    } else {
-      // Restore all saved windows
-      for (const windowId of windowIds) {
-        this.createWindow(windowId);
+  restoreAllWindows(): number {
+    let skipped = 0;
+    for (const id of getAllWindowIds()) {
+      try {
+        this.createWindow(id);
+      } catch (error) {
+        console.warn('Skipped saved window', id, error);
+        skipped++;
       }
     }
+    if (!this.windows.size) this.createWindow();
+    return skipped;
   }
 
   /**
@@ -284,6 +259,7 @@ export class WindowManager {
     const context = this.windows.get(windowId);
     if (!context || context.window.isDestroyed()) return;
 
+    if (context.window.isFullScreen()) return;
     const isMaximized = context.window.isMaximized();
     const bounds = context.window.getBounds();
 
@@ -375,6 +351,8 @@ export class WindowManager {
     tileViewManager.destroyAllViewsForWindow(windowId);
 
     // Remove from tracked windows
+    const context = this.windows.get(windowId);
+    if (context) this.contexts.delete(context.window);
     this.windows.delete(windowId);
 
     // Note: We don't delete the window state here, so it can be restored

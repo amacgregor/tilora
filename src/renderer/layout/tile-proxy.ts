@@ -16,6 +16,7 @@ export interface TileProxy {
   id: string;
   viewId: string;
   committedUrl: string;
+  visible: boolean;
 
   /** Current URL */
   url: string;
@@ -62,6 +63,7 @@ export function createTileProxy(id: string, url: string, viewId: string): TilePr
     id,
     viewId,
     committedUrl: '',
+    visible: true,
     url,
     title: 'New Tab',
     bounds: { x: 0, y: 0, width: 0, height: 0 },

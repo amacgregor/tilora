@@ -13,6 +13,9 @@ import {
   type Direction,
   createLeaf,
   splitNode,
+  getTilePosition,
+  restoreTilePosition,
+  type ClosedTilePosition,
   removeNode,
   calculateBounds,
   getAllTileIds,
@@ -25,8 +28,7 @@ import {
 import { type TileProxy, type SleepingTile, createTileProxy } from './tile-proxy';
 import { MENU_DIRECTIONS, type TileMenuState, type Workspace, type TileState } from '@shared/workspace';
 import type { BoundsUpdate } from '@shared/tile-ipc';
-import type { OverlayTileState, OverlayUpdatePayload } from '@shared/overlay-types';
-import { LAYOUT_CONFIG, TILE_LIFECYCLE, WINDOW_CONFIG } from '@shared/constants';
+import { LAYOUT_CONFIG, TILE_LIFECYCLE } from '@shared/constants';
 
 export class TileManager {
   private container: HTMLElement;
@@ -34,12 +36,17 @@ export class TileManager {
   private tileProxies: Map<string, TileProxy> = new Map();
   private sleepingTiles: Map<string, SleepingTile> = new Map();
   private focusedTileId: string | null = null;
-  private fullscreenTileId: string | null = null;
+  private readonly fullscreenTiles = new Set<string>();
+  private borderlessTile: TileProxy | null = null;
+
+  private zoomedTileId: string | null = null;
+  private workspaceId = '';
+  private readonly closedTiles: { workspaceId: string; tile: TileState; position: ClosedTilePosition }[] = [];
+  private reopening = false;
 
   // UI overlay elements
-  private audioIndicators: Map<string, HTMLElement> = new Map();
   private errorOverlays: Map<string, HTMLElement> = new Map();
-  private focusIndicators: Map<string, HTMLElement> = new Map();
+  private readonly focusIndicator: HTMLElement;
 
   // Callbacks
   private onFocusChange?: (tileId: string) => void;
@@ -70,6 +77,10 @@ export class TileManager {
 
   constructor(container: HTMLElement) {
     this.container = container;
+    this.focusIndicator = document.createElement('div');
+    this.focusIndicator.className = 'pane-focus-indicator';
+    this.focusIndicator.hidden = true;
+    container.appendChild(this.focusIndicator);
 
     // Subscribe to main process events
     this.setupEventListeners();
@@ -141,12 +152,11 @@ export class TileManager {
         const tileId = this.getTileIdByViewId(data.tileId) || data.tileId;
         const proxy = this.tileProxies.get(tileId);
         if (proxy) {
-          if (proxy.isMuted !== data.isMuted) {
-            proxy.isMuted = data.isMuted;
-            this.notifyStateChange();
-          }
+          const muteChanged = proxy.isMuted !== data.isMuted;
+          proxy.isMuted = data.isMuted;
           proxy.isAudioPlaying = data.isPlaying;
-          this.updateAudioIndicator(tileId);
+          if (muteChanged) this.notifyStateChange();
+          else if (tileId === this.focusedTileId) this.onMenuChange?.();
         }
       })
     );
@@ -175,7 +185,7 @@ export class TileManager {
         const tileId = this.getTileIdByViewId(data.tileId) || data.tileId;
 
         // Only focus if this tile exists in our current workspace
-        if (!this.tileProxies.has(tileId)) return;
+        if (!this.tileProxies.get(tileId)?.visible) return;
 
         if (tileId !== this.focusedTileId) {
           this.updateFocusedTile(tileId);
@@ -186,8 +196,8 @@ export class TileManager {
     // Fullscreen updates
     this.eventUnsubscribers.push(
       tiles.onFullscreen((data) => {
-        const tileId = this.getTileIdByViewId(data.tileId) || data.tileId;
-        this.handleTileFullscreen(tileId, data.isFullscreen);
+        const tileId = this.getTileIdByViewId(data.tileId);
+        if (tileId) this.handleTileFullscreen(tileId, data.isFullscreen);
       })
     );
 
@@ -202,13 +212,6 @@ export class TileManager {
       })
     );
 
-    // Overlay mute toggle (from clicking audio indicator in overlay)
-    this.eventUnsubscribers.push(
-      window.tilora.overlay.onToggleMute((tileId) => {
-        void this.toggleMute(tileId);
-      })
-    );
-
     this.eventUnsubscribers.push(tiles.onContextCommand(command => {
       const tileId = this.getTileIdByViewId(command.viewId);
       if (this.isRestoring || !tileId) return;
@@ -217,6 +220,8 @@ export class TileManager {
         case 'solo': void this.setWorkspaceMute(tileId); break;
         case 'split-vertical': void this.split('vertical', tileId); break;
         case 'split-horizontal': void this.split('horizontal', tileId); break;
+        case 'zoom': this.toggleZoom(tileId); break;
+        case 'reopen': void this.reopenClosedTile(); break;
         case 'close': void this.closeTile(tileId); break;
       }
     }));
@@ -224,7 +229,7 @@ export class TileManager {
     // Open link in new tile (middle-click, Alt+middle-click for horizontal)
     this.eventUnsubscribers.push(
       window.tilora.onOpenInNewTile(({ url, focusNew, splitHorizontal }) => {
-        void this.openInNewTile(url, focusNew, splitHorizontal ? 'horizontal' : 'vertical');
+        return this.openInNewTile(url, focusNew, splitHorizontal ? 'horizontal' : 'vertical');
       })
     );
   }
@@ -233,6 +238,7 @@ export class TileManager {
    * Clean up event listeners
    */
   destroy(): void {
+    this.focusIndicator.remove();
     window.removeEventListener('resize', this.onResize);
     cancelAnimationFrame(this.resizeFrame);
     for (const unsubscribe of this.eventUnsubscribers) {
@@ -282,7 +288,6 @@ export class TileManager {
 
     this.tileProxies.set(tileId, proxy);
     this.tileByView.set(proxy.viewId, tileId);
-    this.createFocusIndicator(tileId);
 
     // Apply mute state if needed
     if (proxy.isMuted) {
@@ -308,126 +313,14 @@ export class TileManager {
   private async removeTile(tileId: string): Promise<void> {
     const viewId = this.getViewId(tileId);
     this.tileByView.delete(viewId);
+    this.fullscreenTiles.delete(tileId);
 
     // Remove UI elements
-    this.audioIndicators.get(tileId)?.remove();
-    this.audioIndicators.delete(tileId);
     this.errorOverlays.get(tileId)?.remove();
     this.errorOverlays.delete(tileId);
-    this.focusIndicators.get(tileId)?.remove();
-    this.focusIndicators.delete(tileId);
 
     this.tileProxies.delete(tileId);
     await window.tilora.tiles.destroy(viewId);
-  }
-
-  /**
-   * Create focus indicator overlay element
-   * Note: This may not be visible with WebContentsViews rendering on top
-   */
-  private createFocusIndicator(tileId: string): void {
-    const indicator = document.createElement('div');
-    indicator.className = 'focus-indicator';
-    indicator.dataset.tileId = tileId;
-    indicator.style.cssText = `
-      position: absolute;
-      pointer-events: none;
-      box-sizing: border-box;
-      border: 2px solid transparent;
-    `;
-    this.container.appendChild(indicator);
-    this.focusIndicators.set(tileId, indicator);
-  }
-
-  /**
-   * Update or create the audio indicator for a tile
-   */
-  private updateAudioIndicator(tileId: string): void {
-    const proxy = this.tileProxies.get(tileId);
-    if (!proxy) return;
-
-    const shouldShow = proxy.isAudioPlaying || proxy.isMuted;
-
-    if (!shouldShow) {
-      const indicator = this.audioIndicators.get(tileId);
-      if (indicator) {
-        indicator.remove();
-        this.audioIndicators.delete(tileId);
-      }
-      return;
-    }
-
-    let indicator = this.audioIndicators.get(tileId);
-    if (!indicator) {
-      indicator = this.createAudioIndicatorElement(tileId);
-      this.container.appendChild(indicator);
-      this.audioIndicators.set(tileId, indicator);
-    }
-
-    // Update icon based on state
-    const icon = indicator.querySelector('.audio-icon') as HTMLElement;
-    if (icon) {
-      if (proxy.isMuted) {
-        icon.textContent = '🔇';
-        icon.title = 'Muted (click to unmute)';
-      } else {
-        icon.textContent = '🔊';
-        icon.title = 'Playing audio (click to mute)';
-      }
-    }
-
-    // Position the indicator
-    this.positionAudioIndicator(tileId);
-
-    // Update overlay with new audio state
-    this.sendOverlayUpdate();
-  }
-
-  /**
-   * Create audio indicator element
-   */
-  private createAudioIndicatorElement(tileId: string): HTMLElement {
-    const indicator = document.createElement('div');
-    indicator.className = 'audio-indicator';
-    indicator.dataset.tileId = tileId;
-    indicator.style.cssText = `
-      position: absolute;
-      background: rgba(0, 0, 0, 0.7);
-      border-radius: 4px;
-      padding: 4px 8px;
-      cursor: pointer;
-      z-index: 100;
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      pointer-events: auto;
-    `;
-
-    const icon = document.createElement('span');
-    icon.className = 'audio-icon';
-    icon.style.fontSize = '14px';
-    indicator.appendChild(icon);
-
-    indicator.addEventListener('click', (e) => {
-      e.stopPropagation();
-      void this.toggleMute(tileId);
-    });
-
-    return indicator;
-  }
-
-  /**
-   * Position audio indicator in the top-right area of the tile
-   * Note: May not be visible with WebContentsViews on top
-   */
-  private positionAudioIndicator(tileId: string): void {
-    const indicator = this.audioIndicators.get(tileId);
-    const proxy = this.tileProxies.get(tileId);
-    if (!indicator || !proxy) return;
-
-    const { bounds } = proxy;
-    indicator.style.left = `${bounds.x + bounds.width - 40}px`;
-    indicator.style.top = `${bounds.y + 6}px`;
   }
 
   /**
@@ -443,7 +336,6 @@ export class TileManager {
     proxy.isMuted = !proxy.isMuted;
     const viewId = this.getViewId(targetId);
     await window.tilora.tiles.setMuted(viewId, proxy.isMuted);
-    this.updateAudioIndicator(targetId);
     this.notifyStateChange();
   }
 
@@ -457,7 +349,6 @@ export class TileManager {
     proxy.isMuted = true;
     const viewId = this.getViewId(tileId);
     await window.tilora.tiles.setMuted(viewId, true);
-    this.updateAudioIndicator(tileId);
     this.notifyStateChange();
   }
 
@@ -471,7 +362,6 @@ export class TileManager {
     proxy.isMuted = false;
     const viewId = this.getViewId(tileId);
     await window.tilora.tiles.setMuted(viewId, false);
-    this.updateAudioIndicator(tileId);
     this.notifyStateChange();
   }
 
@@ -494,7 +384,6 @@ export class TileManager {
       const muted = onlyUnmuted !== null && proxy.id !== onlyUnmuted;
       if (proxy.isMuted === muted) return;
       proxy.isMuted = muted;
-      this.updateAudioIndicator(proxy.id);
       await window.tilora.tiles.setMuted(proxy.viewId, muted);
     }));
     this.notifyStateChange();
@@ -606,6 +495,7 @@ export class TileManager {
     const overlay = this.errorOverlays.get(tileId);
     const proxy = this.tileProxies.get(tileId);
     if (!overlay || !proxy) return;
+    overlay.style.visibility = proxy.visible ? '' : 'hidden';
 
     const { bounds } = proxy;
     overlay.style.left = `${bounds.x}px`;
@@ -620,7 +510,7 @@ export class TileManager {
    * Note: Main process adds toolbar offset, so we just pass local bounds
    */
   private toWindowBounds(localBounds: Bounds): Bounds {
-    const inset = LAYOUT_CONFIG.tileInset;
+    const inset = this.layout.type === 'split' && !this.zoomedTileId ? LAYOUT_CONFIG.tileInset : 0;
     return {
       x: Math.round(localBounds.x) + inset,
       y: Math.round(localBounds.y) + inset,
@@ -633,6 +523,10 @@ export class TileManager {
    * Update all tile positions based on current layout
    */
   updateLayout(): void {
+    const previousBorderless = this.borderlessTile;
+    const solo = this.layout.type === 'leaf' ? this.layout.tileId : this.zoomedTileId;
+    this.borderlessTile = solo && this.fullscreenTiles.has(solo) ? this.tileProxies.get(solo) ?? null : null;
+    this.container.toggleAttribute('data-borderless', !!this.borderlessTile);
     const containerRect = this.container.getBoundingClientRect();
 
     const containerBounds: Bounds = {
@@ -645,36 +539,46 @@ export class TileManager {
     const tileBounds = calculateBounds(this.layout, containerBounds);
 
     const focused = this.focusedTileId;
-    this.resizeDirections = focused ? availableResizeDirections(this.layout, focused) : [];
-    this.neighbors = focused ? MENU_DIRECTIONS.filter(dir => findAdjacentTile(tileBounds, focused, dir)) : [];
+    this.resizeDirections = focused && !this.zoomedTileId ? availableResizeDirections(this.layout, focused) : [];
+    this.neighbors = focused && !this.zoomedTileId ? MENU_DIRECTIONS.filter(dir => findAdjacentTile(tileBounds, focused, dir)) : [];
     this.onMenuChange?.();
 
     // Collect bounds updates for batch IPC call
     const boundsUpdates: BoundsUpdate[] = [];
 
-    for (const { tileId, bounds } of tileBounds) {
+    for (const tile of tileBounds) {
+      const { tileId } = tile;
+      const visible = !this.zoomedTileId || this.zoomedTileId === tileId;
+      const bounds = this.zoomedTileId === tileId ? containerBounds : tile.bounds;
       const proxy = this.tileProxies.get(tileId);
       const sleepingTile = this.sleepingTiles.get(tileId);
 
       if (proxy) {
         // Update proxy bounds (full bounds for overlay positioning)
         const previous = proxy.bounds;
+        const visibilityChanged = visible !== proxy.visible;
+        proxy.visible = visible;
         const changed = bounds.x !== previous.x || bounds.y !== previous.y ||
           bounds.width !== previous.width || bounds.height !== previous.height;
         proxy.bounds = bounds;
 
         // Check if tile should sleep
-        if (this.shouldSleep(bounds) && tileId !== this.focusedTileId) {
+        if (!this.zoomedTileId && this.shouldSleep(bounds) && tileId !== this.focusedTileId) {
           void this.sleepTile(tileId);
         }
-        if (changed) {
+        const borderless = proxy === this.borderlessTile;
+        if (changed || visibilityChanged || borderless !== (proxy === previousBorderless)) {
           // Add to batch update with window bounds for the view
           boundsUpdates.push({
             id: this.getViewId(tileId),
             bounds: this.toWindowBounds(bounds),
+            borderless,
+            ...(visibilityChanged && { visible }),
           });
         }
       } else if (sleepingTile) {
+        sleepingTile.element.style.visibility = visible ? '' : 'hidden';
+        if (!visible) continue;
         // Check if tile should wake
         if (!this.shouldSleep(bounds)) {
           void this.wakeTile(tileId);
@@ -690,54 +594,20 @@ export class TileManager {
       void window.tilora.tiles.setBounds(boundsUpdates);
     }
 
-    // Update focus indicators (legacy - may not be visible)
-    this.updateFocusIndicators();
-
-    // Update audio indicator positions (legacy - may not be visible)
-    for (const tileId of this.audioIndicators.keys()) {
-      this.positionAudioIndicator(tileId);
+    const selected = tileBounds.length > 1 && !this.fullscreenTiles.size && !this.zoomedTileId
+      ? tileBounds.find(tile => tile.tileId === focused) : undefined;
+    this.focusIndicator.hidden = !selected;
+    if (selected) {
+      const { x, y, width, height } = selected.bounds;
+      Object.assign(this.focusIndicator.style, {
+        left: x + 'px', top: y + 'px', width: width + 'px', height: height + 'px',
+      });
     }
 
     // Update error overlay positions
     for (const tileId of this.errorOverlays.keys()) {
       this.positionErrorOverlay(tileId);
     }
-
-    // Send update to overlay window
-    this.sendOverlayUpdate();
-  }
-
-  /**
-   * Send tile states to overlay window for rendering borders and audio indicators
-   */
-  private sendOverlayUpdate(): void {
-    if (!window.tilora.overlay.enabled) return;
-    const tiles: OverlayTileState[] = [];
-
-    for (const [tileId, proxy] of this.tileProxies) {
-      // Convert bounds to window coordinates (add toolbar offset for overlay)
-      const windowBounds: Bounds = {
-        x: proxy.bounds.x,
-        y: proxy.bounds.y + WINDOW_CONFIG.toolbarHeight,
-        width: proxy.bounds.width,
-        height: proxy.bounds.height,
-      };
-
-      tiles.push({
-        id: tileId,
-        bounds: windowBounds,
-        isFocused: tileId === this.focusedTileId,
-        isAudioPlaying: proxy.isAudioPlaying,
-        isMuted: proxy.isMuted,
-      });
-    }
-
-    const payload: OverlayUpdatePayload = {
-      tiles,
-      focusedTileId: this.focusedTileId,
-    };
-
-    void window.tilora.overlay.updateTiles(payload);
   }
 
   private applyBoundsToElement(element: HTMLElement, bounds: Bounds): void {
@@ -746,26 +616,6 @@ export class TileManager {
     element.style.top = `${bounds.y + inset}px`;
     element.style.width = `${Math.max(1, bounds.width - inset * 2)}px`;
     element.style.height = `${Math.max(1, bounds.height - inset * 2)}px`;
-  }
-
-  private updateFocusIndicators(): void {
-    for (const [tileId, indicator] of this.focusIndicators) {
-      const proxy = this.tileProxies.get(tileId);
-      if (!proxy) continue;
-
-      const { bounds } = proxy;
-      indicator.style.left = `${bounds.x}px`;
-      indicator.style.top = `${bounds.y}px`;
-      indicator.style.width = `${bounds.width}px`;
-      indicator.style.height = `${bounds.height}px`;
-
-      // Note: Border may not be visible with WebContentsViews on top
-      if (tileId === this.focusedTileId) {
-        indicator.style.borderColor = '#0078d4';
-      } else {
-        indicator.style.borderColor = 'transparent';
-      }
-    }
   }
 
   /**
@@ -777,6 +627,7 @@ export class TileManager {
     const result = splitNode(this.layout, tileId, direction);
     if (!result) return null;
 
+    this.zoomedTileId = null;
     this.layout = result.newRoot;
 
     // Create tile for new split
@@ -795,13 +646,14 @@ export class TileManager {
    * @param direction - Split direction ('vertical' = side by side, 'horizontal' = stacked)
    */
   async openInNewTile(url: string, focusNew: boolean = true, direction: SplitDirection = 'vertical',
-    originalTileId = this.focusedTileId): Promise<void> {
+    originalTileId = this.focusedTileId): Promise<string | undefined> {
     if (this.isRestoring || !originalTileId) return;
 
     // Split to create a new tile
     const result = splitNode(this.layout, originalTileId, direction);
     if (!result) return;
 
+    this.zoomedTileId = null;
     this.layout = result.newRoot;
 
     // Create tile for new split with the target URL
@@ -814,6 +666,7 @@ export class TileManager {
       // Keep focus on original tile
       this.focusTile(originalTileId);
     }
+    return this.tileProxies.get(result.newTileId)?.viewId;
   }
 
   /**
@@ -823,34 +676,69 @@ export class TileManager {
     const targetId = tileId || this.focusedTileId;
     if (this.isRestoring || !targetId) return false;
 
-    // Don't close if it's the only tile
-    if (countTiles(this.layout) <= 1) return false;
+    const position = getTilePosition(this.layout, targetId);
+    const tile = this.tileProxies.get(targetId) ?? this.sleepingTiles.get(targetId);
+    const newLayout = position && removeNode(this.layout, targetId);
+    if (!position || !tile || !newLayout) return false;
 
-    const newLayout = removeNode(this.layout, targetId);
-    if (!newLayout) return false;
-
-    // Remove the tile
-    if (this.tileProxies.has(targetId)) {
-      await this.removeTile(targetId);
-    } else if (this.sleepingTiles.has(targetId)) {
-      this.removeSleepingTile(targetId);
-    }
-
+    this.closedTiles.unshift({ workspaceId: this.workspaceId, position,
+      tile: { id: targetId, url: tile.url, title: tile.title, isMuted: tile.isMuted } });
+    if (this.closedTiles.length > 20) this.closedTiles.pop();
     this.layout = newLayout;
-
-    // If we closed the focused tile, focus another
+    this.zoomedTileId = null;
+    const removal = this.tileProxies.has(targetId) ? this.removeTile(targetId) : undefined;
+    if (this.sleepingTiles.has(targetId)) this.removeSleepingTile(targetId);
     if (this.focusedTileId === targetId) {
-      const remaining = getAllTileIds(this.layout);
-      if (remaining.length > 0) {
-        this.focusTile(remaining[0]!);
-      } else {
-        this.focusedTileId = null;
-      }
+      const next = getAllTileIds(this.layout)[0]!;
+      this.focusedTileId = next;
+      this.focusTile(next);
     }
-
     this.updateLayout();
     this.notifyStateChange();
+    await removal;
     return true;
+  }
+
+  toggleZoom(tileId = this.focusedTileId): void {
+    if (this.isRestoring || this.layout?.type !== 'split' || !tileId || !this.tileProxies.has(tileId)) return;
+    this.zoomedTileId = this.zoomedTileId === tileId ? null : tileId;
+    this.focusTile(tileId);
+  }
+
+  async reopenClosedTile(): Promise<boolean> {
+    if (this.isRestoring || this.reopening || !this.focusedTileId) return false;
+    const entry = this.closedTiles.find(item => item.workspaceId === this.workspaceId);
+    if (!entry) return false;
+    const generation = this.restoreGeneration;
+    const { tile, position } = entry;
+    this.reopening = true;
+    this.onMenuChange?.();
+    try {
+      // A closing placeholder can still have a native view creation in flight.
+      await this.pendingWake.get(tile.id);
+      if (generation !== this.restoreGeneration) return false;
+      await this.createTile(tile.id, tile.url, tile.isMuted, generation);
+      if (generation !== this.restoreGeneration) return false;
+      const proxy = this.tileProxies.get(tile.id);
+      if (!proxy) return false;
+      this.layout = restoreTilePosition(this.layout, position, this.focusedTileId);
+      proxy.title = tile.title;
+      const index = this.closedTiles.indexOf(entry);
+      if (index >= 0) this.closedTiles.splice(index, 1);
+      this.zoomedTileId = null;
+      this.focusTile(tile.id);
+      this.notifyStateChange();
+      return true;
+    } catch (error) {
+      console.error('Could not reopen closed tile', error);
+      if (generation === this.restoreGeneration && this.closedTiles.includes(entry) && this.tileProxies.has(tile.id)) {
+        await this.removeTile(tile.id);
+      }
+      return false;
+    } finally {
+      this.reopening = false;
+      this.onMenuChange?.();
+    }
   }
 
   /**
@@ -872,6 +760,7 @@ export class TileManager {
   }
 
   private updateFocusedTile(tileId: string): void {
+    if (this.zoomedTileId !== tileId) this.zoomedTileId = null;
     this.focusedTileId = tileId;
     this.onFocusChange?.(tileId);
 
@@ -955,6 +844,8 @@ export class TileManager {
     const focused = ready ? this.getFocusedTile() : null;
     return {
       hasTile: !!focused,
+      zoomed: !!focused && !!this.zoomedTileId,
+      canReopen: !!focused && !this.reopening && this.closedTiles.some(entry => entry.workspaceId === this.workspaceId),
       multipleTiles: !!focused && this.layout.type === 'split',
       loading: !!focused?.isLoading,
       muted: !!focused?.isMuted,
@@ -998,7 +889,7 @@ export class TileManager {
    * Move focus to adjacent tile in given direction
    */
   focusDirection(direction: Direction): boolean {
-    if (!this.focusedTileId) return false;
+    if (!this.focusedTileId || this.zoomedTileId) return false;
 
     const tileBounds = this.getTileBounds();
     const adjacentId = findAdjacentTile(tileBounds, this.focusedTileId, direction);
@@ -1014,7 +905,7 @@ export class TileManager {
    * Swap focused tile with adjacent tile in given direction
    */
   swapDirection(direction: Direction): boolean {
-    if (!this.focusedTileId) return false;
+    if (!this.focusedTileId || this.zoomedTileId) return false;
 
     const tileBounds = this.getTileBounds();
     const adjacentId = findAdjacentTile(tileBounds, this.focusedTileId, direction);
@@ -1034,7 +925,7 @@ export class TileManager {
    * Resize the focused tile in a specific direction
    */
   resizeInDirection(direction: Direction, delta: number = 0.05): boolean {
-    if (!this.focusedTileId) return false;
+    if (!this.focusedTileId || this.zoomedTileId) return false;
 
     const resized = adjustSplitInDirection(this.layout, this.focusedTileId, direction, delta);
     if (resized === this.layout) return false;
@@ -1050,25 +941,9 @@ export class TileManager {
   serialize(workspaceId: string, workspaceName: string): Workspace {
     const tiles: TileState[] = [];
 
-    // Include active tiles
-    for (const [id, proxy] of this.tileProxies) {
-      tiles.push({
-        id,
-        url: proxy.url,
-        title: proxy.title,
-        isMuted: proxy.isMuted,
-      });
-    }
-
-    // Include sleeping tiles
-    for (const [id, sleepingTile] of this.sleepingTiles) {
-      if (this.tileProxies.has(id)) continue;
-      tiles.push({
-        id,
-        url: sleepingTile.url,
-        title: sleepingTile.title,
-        isMuted: sleepingTile.isMuted,
-      });
+    for (const id of getAllTileIds(this.layout)) {
+      const tile = this.tileProxies.get(id) ?? this.sleepingTiles.get(id);
+      if (tile) tiles.push({ id, url: tile.url, title: tile.title, isMuted: tile.isMuted });
     }
 
     return {
@@ -1125,6 +1000,11 @@ export class TileManager {
    */
   private async doRestore(workspace: Workspace, generation: number): Promise<void> {
     this.isRestoring = true;
+    this.workspaceId = workspace.id;
+    this.zoomedTileId = null;
+    this.fullscreenTiles.clear();
+    this.borderlessTile = null;
+    this.container.removeAttribute('data-borderless');
 
     // Helper to check if this restore operation is still valid
     const isStale = (): boolean => this.restoreGeneration !== generation;
@@ -1174,6 +1054,7 @@ export class TileManager {
   }
 
   private async clearAllTiles(): Promise<void> {
+    this.focusIndicator.hidden = true;
     for (const id of this.sleepingTiles.keys()) this.removeSleepingTile(id);
     this.pendingWake.clear();
     this.focusedTileId = null;
@@ -1198,7 +1079,7 @@ export class TileManager {
     try {
       const snapshot = await window.tilora.tiles.capture(proxy.viewId).then(result => result.dataUrl, () => '');
       if (generation !== this.restoreGeneration || this.tileProxies.get(tileId) !== proxy ||
-          tileId === this.focusedTileId || !this.shouldSleep(proxy.bounds)) return;
+          this.zoomedTileId || tileId === this.focusedTileId || !this.shouldSleep(proxy.bounds)) return;
       this.showSleepingTile(tileId, proxy.url, proxy.title, proxy.isMuted, snapshot, proxy.bounds);
       await this.removeTile(tileId);
     } finally {
@@ -1342,28 +1223,9 @@ export class TileManager {
    * Handle tile fullscreen
    */
   private handleTileFullscreen(tileId: string, entering: boolean): void {
-    if (entering) {
-      this.fullscreenTileId = tileId;
-      void window.tilora.exitWindowFullscreen();
-    } else {
-      this.fullscreenTileId = null;
-      // Restore tile bounds after exiting fullscreen
-      this.updateLayout();
-    }
-  }
-
-  /**
-   * Check if any tile is in fullscreen
-   */
-  isFullscreen(): boolean {
-    return this.fullscreenTileId !== null;
-  }
-
-  /**
-   * Exit fullscreen mode
-   */
-  exitFullscreen(): void {
-    // Fullscreen exit is handled by main process
+    if (entering) this.fullscreenTiles.add(tileId);
+    else this.fullscreenTiles.delete(tileId);
+    this.updateLayout();
   }
 
   private notifyStateChange(): void {

@@ -1,206 +1,102 @@
-/**
- * ProfileManager - Manages browser profiles for session isolation
- */
-
 import { app } from 'electron';
-import * as fs from 'fs';
-import * as path from 'path';
-import type { Profile, ProfilesState } from '@shared/profile';
-import { createDefaultProfile, createDefaultProfilesState, createProfile as createNewProfile } from '@shared/profile';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { createDefaultProfilesState, createProfile, getProfilePartition, type Profile, type ProfilesState } from '@shared/profile';
+import { deleteProfileWindows, writeAtomicSync } from './persistence';
 
-const PROFILES_FILE = 'tilora-profiles.json';
+const validId = (id: string): boolean => typeof id === 'string' && /^[a-z0-9_-]{1,128}$/.test(id);
 
-/**
- * Get the user data path
- */
-function getUserDataPath(): string {
-  return app.getPath('userData');
+function checkedName(name: string): string {
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 80 || /[\r\n\t]/.test(name)) {
+    throw new Error('Enter a profile name of 1–80 characters');
+  }
+  return name.trim();
 }
 
-/**
- * Get the path to the profiles file
- */
-function getProfilesPath(): string {
-  return path.join(getUserDataPath(), PROFILES_FILE);
+function checkedColor(color: string): string {
+  if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) throw new Error('Invalid profile color');
+  return color;
 }
 
-/**
- * Manages browser profiles for per-window session isolation
- */
 export class ProfileManager {
+  private readonly file = path.join(app.getPath('userData'), 'tilora-profiles.json');
   private state: ProfilesState;
 
   constructor() {
-    this.state = this.loadProfiles();
-  }
-
-  /**
-   * Load profiles from disk
-   */
-  private loadProfiles(): ProfilesState {
-    const profilesPath = getProfilesPath();
-
-    try {
-      if (fs.existsSync(profilesPath)) {
-        const data = fs.readFileSync(profilesPath, 'utf-8');
-        const state = JSON.parse(data) as ProfilesState;
-
-        if (state.version && Array.isArray(state.profiles)) {
-          // Ensure default profile exists
-          if (!state.profiles.find(p => p.id === 'default')) {
-            state.profiles.unshift(createDefaultProfile());
-            state.defaultProfileId = 'default';
-            this.saveProfiles(state);
-          }
-          return state;
+    if (!fs.existsSync(this.file)) {
+      this.state = createDefaultProfilesState();
+      this.commit(this.state);
+      return;
+    }
+    // Preserve unreadable settings for recovery instead of overwriting them.
+    const state = JSON.parse(fs.readFileSync(this.file, 'utf8')) as ProfilesState;
+    if (state.version !== 1 || !Array.isArray(state.profiles) ||
+        !state.profiles.every(p => validId(p.id) && checkedName(p.name) && checkedColor(p.color)) ||
+        new Set(state.profiles.map(p => p.id)).size !== state.profiles.length ||
+        !state.profiles.some(p => p.id === 'default') ||
+        !state.profiles.some(p => p.id === state.defaultProfileId) ||
+        (state.pendingDeletion !== undefined && (!Array.isArray(state.pendingDeletion) ||
+          !state.pendingDeletion.every(id => validId(id) && !state.profiles.some(p => p.id === id))))) {
+      throw new Error('Invalid profile settings');
+    }
+    this.state = state;
+    // Only remove partitions at startup, before Chromium has opened any sessions.
+    if (state.pendingDeletion?.length) {
+      const remaining = state.pendingDeletion.filter(id => {
+        try {
+          const parent = path.join(app.getPath('sessionData'), 'Partitions');
+          if (fs.existsSync(parent) && fs.lstatSync(parent).isSymbolicLink()) throw new Error('Unexpected partitions link');
+          deleteProfileWindows(id);
+          fs.rmSync(path.join(parent, getProfilePartition(id).slice('persist:'.length)), { recursive: true, force: true });
+          return false;
+        } catch (error) {
+          console.error('Profile cleanup deferred', error);
+          return true;
         }
-      }
-    } catch (error) {
-      console.error('[ProfileManager] Failed to load profiles:', error);
-    }
-
-    // Create default state
-    const defaultState = createDefaultProfilesState();
-    this.saveProfiles(defaultState);
-    return defaultState;
-  }
-
-  /**
-   * Save profiles to disk
-   */
-  private saveProfiles(state: ProfilesState): boolean {
-    const profilesPath = getProfilesPath();
-
-    try {
-      const data = JSON.stringify(state, null, 2);
-      fs.writeFileSync(profilesPath, data, 'utf-8');
-      return true;
-    } catch (error) {
-      console.error('[ProfileManager] Failed to save profiles:', error);
-      return false;
+      });
+      this.commit({ ...state, pendingDeletion: remaining });
     }
   }
 
-  /**
-   * Get all profiles
-   */
-  getAllProfiles(): Profile[] {
-    return [...this.state.profiles];
+  private commit(next: ProfilesState): void {
+    writeAtomicSync(this.file, JSON.stringify(next, null, 2));
+    this.state = next;
   }
 
-  /**
-   * Get a profile by ID
-   */
-  getProfile(profileId: string): Profile | null {
-    return this.state.profiles.find(p => p.id === profileId) || null;
-  }
+  getAllProfiles(): Profile[] { return [...this.state.profiles]; }
+  getProfile(id: string): Profile | null { return this.state.profiles.find(p => p.id === id) ?? null; }
+  getDefaultProfile(): Profile { return this.getProfile(this.state.defaultProfileId)!; }
+  hasProfile(id: string): boolean { return !!this.getProfile(id); }
 
-  /**
-   * Get the default profile
-   */
-  getDefaultProfile(): Profile {
-    const profile = this.state.profiles.find(p => p.id === this.state.defaultProfileId);
-    if (profile) return profile;
-
-    // Fallback to first profile or create default
-    const firstProfile = this.state.profiles[0];
-    if (firstProfile) {
-      return firstProfile;
-    }
-
-    const defaultProfile = createDefaultProfile();
-    this.state.profiles.push(defaultProfile);
-    this.state.defaultProfileId = defaultProfile.id;
-    this.saveProfiles(this.state);
-    return defaultProfile;
-  }
-
-  /**
-   * Create a new profile
-   */
   createProfile(name: string, color?: string): Profile {
-    const profile = createNewProfile(name, color);
-    this.state.profiles.push(profile);
-    this.saveProfiles(this.state);
-    console.log(`[ProfileManager] Created profile: ${profile.name} (${profile.id})`);
+    const profile = createProfile(checkedName(name), color === undefined ? undefined : checkedColor(color));
+    this.commit({ ...this.state, profiles: [...this.state.profiles, profile] });
     return profile;
   }
 
-  /**
-   * Update a profile
-   */
-  updateProfile(profileId: string, updates: Partial<Pick<Profile, 'name' | 'color'>>): Profile | null {
-    const profile = this.state.profiles.find(p => p.id === profileId);
-    if (!profile) return null;
-
-    if (updates.name !== undefined) profile.name = updates.name;
-    if (updates.color !== undefined) profile.color = updates.color;
-
-    this.saveProfiles(this.state);
+  updateProfile(id: string, updates: Partial<Pick<Profile, 'name' | 'color' | 'shortsAutoScroll'>>): Profile | null {
+    const previous = this.getProfile(id);
+    if (!previous) return null;
+    const profile = { ...previous };
+    if (updates.name !== undefined) profile.name = checkedName(updates.name);
+    if (updates.color !== undefined) profile.color = checkedColor(updates.color);
+    if (typeof updates.shortsAutoScroll === 'boolean') profile.shortsAutoScroll = updates.shortsAutoScroll;
+    this.commit({ ...this.state, profiles: this.state.profiles.map(p => p === previous ? profile : p) });
     return profile;
   }
 
-  /**
-   * Delete a profile
-   * Cannot delete the default profile or the last remaining profile
-   */
-  deleteProfile(profileId: string): boolean {
-    // Cannot delete default profile
-    if (profileId === 'default') {
-      console.warn('[ProfileManager] Cannot delete default profile');
-      return false;
-    }
-
-    // Cannot delete last profile
-    if (this.state.profiles.length <= 1) {
-      console.warn('[ProfileManager] Cannot delete last profile');
-      return false;
-    }
-
-    const index = this.state.profiles.findIndex(p => p.id === profileId);
-    if (index === -1) return false;
-
-    this.state.profiles.splice(index, 1);
-
-    // Update default if needed
-    if (this.state.defaultProfileId === profileId) {
-      this.state.defaultProfileId = this.state.profiles[0]?.id || 'default';
-    }
-
-    this.saveProfiles(this.state);
-    console.log(`[ProfileManager] Deleted profile: ${profileId}`);
+  deleteProfile(id: string): boolean {
+    if (id === 'default' || id === this.state.defaultProfileId || !this.hasProfile(id)) return false;
+    this.commit({ ...this.state, profiles: this.state.profiles.filter(p => p.id !== id),
+      pendingDeletion: [...this.state.pendingDeletion ?? [], id] });
     return true;
   }
 
-  /**
-   * Set the default profile
-   */
-  setDefaultProfile(profileId: string): boolean {
-    if (!this.state.profiles.find(p => p.id === profileId)) {
-      return false;
-    }
-
-    this.state.defaultProfileId = profileId;
-    this.saveProfiles(this.state);
+  setDefaultProfile(id: string): boolean {
+    if (!this.hasProfile(id)) return false;
+    this.commit({ ...this.state, defaultProfileId: id });
     return true;
-  }
-
-  /**
-   * Check if a profile exists
-   */
-  hasProfile(profileId: string): boolean {
-    return this.state.profiles.some(p => p.id === profileId);
-  }
-
-  /**
-   * Ensure a profile exists, returning default if not found
-   */
-  ensureProfile(profileId: string): Profile {
-    const profile = this.getProfile(profileId);
-    if (profile) return profile;
-    return this.getDefaultProfile();
   }
 }
 
-// Singleton instance
 export const profileManager = new ProfileManager();

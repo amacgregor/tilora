@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
-import { AppState, WindowsState, createDefaultAppState, generateWindowId, DEFAULT_PROFILE_ID } from '@shared/workspace';
+import { type AppState, type WindowsState, createDefaultAppState, generateWindowId } from '@shared/workspace';
 
 const WINDOWS_FILE = 'tilora-windows.json';
 const STATE_FILE_PREFIX = 'tilora-state-';
@@ -52,10 +52,11 @@ export function loadWindowsState(): WindowsState {
     console.error('Failed to load windows state:', error);
   }
 
+  if (fs.existsSync(statePath)) throw new Error('Invalid saved window index');
   return { version: 1, windowIds: [] };
 }
 
-function writeAtomicSync(statePath: string, data: string): void {
+export function writeAtomicSync(statePath: string, data: string): void {
   const temporary = statePath + '.' + randomUUID() + '.tmp';
   try {
     fs.writeFileSync(temporary, data, { mode: 0o600 });
@@ -88,7 +89,7 @@ export function registerWindow(windowId: string): void {
   const state = loadWindowsState();
   if (!state.windowIds.includes(windowId)) {
     state.windowIds.push(windowId);
-    saveWindowsState(state);
+    if (!saveWindowsState(state)) throw new Error('Window index write failed');
   }
 }
 
@@ -100,7 +101,7 @@ export function unregisterWindow(windowId: string): void {
   const index = state.windowIds.indexOf(windowId);
   if (index !== -1) {
     state.windowIds.splice(index, 1);
-    saveWindowsState(state);
+    if (!saveWindowsState(state)) throw new Error('Window index write failed');
   }
 }
 
@@ -137,8 +138,8 @@ export function loadAppState(windowId?: string): AppState {
     // Create new window state
     const newWindowId = generateWindowId();
     const newState = createDefaultAppState(newWindowId);
+    if (!saveInitialState(newState)) throw new Error('Initial window write failed');
     registerWindow(newWindowId);
-    saveInitialState(newState);
     return newState;
   }
 
@@ -150,17 +151,11 @@ export function loadAppState(windowId?: string): AppState {
       const state = JSON.parse(data) as AppState;
 
       // Validate basic structure
-      if (state.version && state.workspaces && state.activeWorkspaceId) {
+      if (state.version && Array.isArray(state.workspaces) && state.workspaces.some(w => w.id === state.activeWorkspaceId)) {
         // Ensure windowId is set
         state.windowId = windowId;
 
-        // Migration: ensure profileId is set (for existing windows before Phase 12)
-        if (!state.profileId) {
-          state.profileId = DEFAULT_PROFILE_ID;
-          // Save the migrated state
-          saveInitialState(state);
-        }
-
+        if (typeof state.profileId !== 'string' || !state.profileId) throw new Error('Missing profile ID');
         return state;
       }
     }
@@ -168,16 +163,13 @@ export function loadAppState(windowId?: string): AppState {
     console.error('Failed to load app state for window:', windowId, error);
   }
 
-  // Return default state if loading fails
-  const defaultState = createDefaultAppState(windowId);
-  registerWindow(windowId);
-  return defaultState;
+  throw new Error('Invalid or unavailable saved window');
 }
 
 /**
  * Save app state for a specific window
  */
-function saveInitialState(state: AppState): boolean {
+export function saveInitialState(state: AppState): boolean {
   if (!state.windowId) {
     console.error('Cannot save state without windowId');
     return false;
@@ -297,5 +289,15 @@ export function clearAllState(): boolean {
   } catch (error) {
     console.error('Failed to clear all state:', error);
     return false;
+  }
+}
+
+// Called only before any windows or workspace writers exist.
+export function deleteProfileWindows(profileId: string): void {
+  for (const id of getAllWindowIds()) {
+    const file = getWindowStatePath(id);
+    if (!fs.existsSync(file)) continue;
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as AppState;
+    if (saved.profileId === profileId && !deleteWindowState(id)) throw new Error('Window cleanup failed');
   }
 }

@@ -81,6 +81,8 @@ export type MenuDirection = typeof MENU_DIRECTIONS[number];
 export interface TileMenuState {
   hasTile: boolean;
   multipleTiles: boolean;
+  zoomed: boolean;
+  canReopen: boolean;
   muted: boolean;
   loading: boolean;
   canGoBack: boolean;
@@ -150,9 +152,8 @@ export function createDefaultWorkspace(name: string): Workspace {
 }
 
 /**
- * Simple ID generator (for persistence, we use simple random IDs)
+ * Stable identifiers for persisted layouts and windows
  */
 function generateId(): string {
-  return Math.random().toString(36).substring(2, 15) +
-         Math.random().toString(36).substring(2, 15);
+  return crypto.randomUUID();
 }

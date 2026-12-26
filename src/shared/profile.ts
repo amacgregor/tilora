@@ -11,6 +11,7 @@ export interface Profile {
   name: string;
   color: string;
   createdAt: number;
+  shortsAutoScroll?: boolean;
 }
 
 /**
@@ -20,6 +21,7 @@ export interface ProfilesState {
   version: number;
   profiles: Profile[];
   defaultProfileId: string;
+  pendingDeletion?: string[];
 }
 
 /**
