@@ -58,3 +58,26 @@ worker queried one tile and opened an extension page. Its frame bridge then
 queried two tabs. The unpacked CRX worker also verified and extracted a signed
 fixture under Node. These checks did not exercise a real Keeper vault, native
 installation, upgrades, Windows or macOS.
+
+## Repeat the logged-out Keeper check
+
+On Linux with Xvfb, a working Chromium sandbox, and network access, run
+`npm run build` followed by `node scripts/test-keeper.cjs`. The test builds
+a temporary packaged copy with an extra entry point. It answers the install,
+session restore and removal dialogs in a disposable profile, downloads the
+real Chrome Web Store package and checks the signed extension ID and sign-in
+UI. It restarts, checks for updates, removes Keeper, and checks removal on
+another launch. It never supplies credentials. The test driver stays out of
+the ordinary release package.
+
+Keeper 18.3.1 passed the logged-out check on Linux. Electron reported
+unsupported extension permissions and message-channel errors. The welcome
+page and email form rendered, but a successful update check with the same
+version does not demonstrate a version upgrade. Verify vault login, lock,
+autofill, save and logout with a disposable account before recommending use.
+
+To check cross-built application directories without creating installer
+checksums, pass them explicitly to the verifier, for example
+`node scripts/verify-package.cjs --unpacked release/win-unpacked release/mac release/mac-arm64`.
+This checks the packaged files and fuses. Verify signing and installation
+on the respective native operating systems.

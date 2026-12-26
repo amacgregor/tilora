@@ -167,8 +167,13 @@ async function run() {
     })
   );
   const show = dialog.showMessageBox.bind(dialog);
-  dialog.showMessageBox = (...args) =>
-    args.at(-1)?.title === 'Restore Session' ? Promise.resolve({ response: 1 }) : show(...args);
+  dialog.showMessageBox = (...args) => {
+    const options = args.at(-1);
+    if (options?.title !== 'Restore Session') return show(...args);
+    const response = options.buttons.indexOf('Restore Session');
+    assert.ok(response >= 0, 'Expected a session restore action');
+    return Promise.resolve({ response });
+  };
   require(path.resolve(process.env.TILORA_BENCH_APP || '.', 'dist/main/index.js'));
 
   const win = await until(() => BrowserWindow.getAllWindows().find((w) => w.tiloraWindowId));

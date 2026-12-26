@@ -6,8 +6,9 @@ const { listPackage, extractFile } = require('@electron/asar');
 const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
 
 async function verify(dir) {
-  const mac = process.platform === 'darwin';
-  const executable = path.join(dir, mac ? 'Tilora.app' : process.platform === 'win32' ? 'Tilora.exe' : 'tilora');
+  const target = path.basename(dir);
+  const mac = target === 'mac' || target.startsWith('mac-');
+  const executable = path.join(dir, mac ? 'Tilora.app' : target.startsWith('win-') ? 'Tilora.exe' : 'tilora');
   const archive = path.join(mac ? path.join(executable, 'Contents', 'Resources') : path.join(dir, 'resources'), 'app.asar');
   const wire = await getCurrentFuseWire(executable);
   for (const name of ['RunAsNode', 'EnableNodeOptionsEnvironmentVariable', 'EnableNodeCliInspectArguments',
@@ -31,6 +32,12 @@ async function verify(dir) {
 }
 
 async function main() {
+  if (process.argv[2] === '--unpacked') {
+    const dirs = process.argv.slice(3);
+    assert.ok(dirs.length, 'Pass at least one unpacked build directory');
+    for (const dir of dirs) await verify(path.resolve(dir));
+    return;
+  }
   const names = fs.readdirSync('release');
   const dirs = names.filter(n => /^(linux|win)(-\w+)?-unpacked$|^mac(-arm64)?$/.test(n));
   assert.ok(dirs.length, 'Missing unpacked application');
