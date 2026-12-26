@@ -34,3 +34,8 @@ coverage/
 
 # Claude Code
 .claude/
+
+# Local design projects, tool caches and distributables
+/output/
+/.impeccable/
+/release/
