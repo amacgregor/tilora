@@ -25,7 +25,8 @@ async function verify(dir) {
   const dist = files.filter(f => f.startsWith('dist/'));
   assert.ok(!dist.some(f => /overlay|\.map$|\.d\.ts$/.test(f)));
   const main = dist.filter(f => /^dist\/main\/.*\.js$/.test(f) && !f.endsWith('/crx-worker.js'))
-    .map(f => extractFile(archive, f).toString()).join('\n');
+    // ASAR splits directory names using the host separator, including on Windows.
+    .map(f => extractFile(archive, path.normalize(f)).toString()).join('\n');
   assert.ok(!main.includes('crx-msg-remote'), 'Remote extension handler shipped');
   assert.ok(main.includes('crx-add-listener'), 'Extension adapter missing');
   console.log('Verified', executable);
